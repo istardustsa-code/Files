@@ -253,21 +253,13 @@ interface PlatformContextValue {
 
   // Active Parent Session (strictly in-memory token, never in localStorage)
   parentSession: ParentSessionPayload | null;
-  registerParent: (input: {
+  enterParentWithStudentCode: (input: {
     studentName: string;
     parentName: string;
     relation: ParentRelation;
     linkCode: string;
-    password: string;
   }) => Promise<void>;
-  loginParent: (accessCode: string, password: string) => Promise<void>;
-  recoverParent: (input: {
-    studentName: string;
-    parentName: string;
-    relation: ParentRelation;
-    linkCode: string;
-    newPassword: string;
-  }) => Promise<void>;
+  loginParentByCode: (accessCode: string) => Promise<void>;
   refreshParentPortal: (silent?: boolean) => Promise<void>;
   linkAnotherStudentForParent: (input: {
     studentName: string;
@@ -364,13 +356,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Local preview-mode stores for Parent Portal testing when Supabase is not configured
   const [previewParentAccounts, setPreviewParentAccounts] = useState<
-    { id: string; accessCode: string; fullName: string; password: string; createdAt: string }[]
+    { id: string; accessCode: string; fullName: string; createdAt: string }[]
   >([
     {
       id: 'par-demo-1',
       accessCode: 'PAR-501290',
       fullName: 'أم جود العتيبي',
-      password: 'demo1234',
       createdAt: '2026-10-03T10:00:00Z',
     },
   ]);
@@ -2995,17 +2986,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     buildPreviewParentPayload,
   ]);
 
-  const registerParent = async (input: {
+  const enterParentWithStudentCode = async (input: {
     studentName: string;
     parentName: string;
     relation: ParentRelation;
     linkCode: string;
-    password: string;
   }) => {
     if (isSupabaseLive) {
-      const payload = await SupabaseBackend.registerParentAccount(input);
+      const payload = await SupabaseBackend.enterParentWithStudentCode(input);
       setParentSession(payload);
-      pushToast(`تم إنشاء حسابكِ بنجاح · رمز دخولكِ: ${payload.parent.accessCode}`);
+      if (payload.isNewlyCreated) {
+        pushToast(`تم إنشاء حسابكِ بنجاح · رمز دخولكِ: ${payload.parent.accessCode}`);
+      } else {
+        pushToast(`مرحباً بكِ ${payload.parent.fullName}`);
+      }
       return;
     }
 
@@ -3020,6 +3014,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         .toLowerCase();
 
     const cleanCode = input.linkCode.trim().toUpperCase();
+    const cleanParentName = input.parentName.trim();
     const matchedStudent = students.find((s) => s.linkCode.toUpperCase() === cleanCode);
     if (!matchedStudent) {
       throw new Error('رمز الربط الخاص بالطالبة غير صحيح.');
@@ -3027,12 +3022,26 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (norm(matchedStudent.fullName) !== norm(input.studentName)) {
       throw new Error('اسم الطالبة المدخل لا يطابق الاسم المسجل لهذا الرمز.');
     }
+    if (!cleanParentName) {
+      throw new Error('يرجى إدخال اسم ولي الأمر.');
+    }
     const teacher = users.find((u) => u.id === matchedStudent.teacherId);
     if (teacher && teacher.parentPortalEnabled === false) {
       throw new Error('بوابة ولي الأمر متوقفة مؤقتاً من قِبل المعلمة حالياً.');
     }
-    if (input.password.length < 6) {
-      throw new Error('كلمة المرور يجب أن تكون 6 أحرف أو أرقام على الأقل.');
+
+    // If matching parent (same relation & normalized name) is already linked, sign right in
+    const existingLink = matchedStudent.linkedParents.find(
+      (lp) => lp.relation === input.relation && norm(lp.parentName) === norm(cleanParentName)
+    );
+    if (existingLink) {
+      const existingAcc = previewParentAccounts.find((a) => a.id === existingLink.parentId);
+      if (existingAcc) {
+        const payload = buildPreviewParentPayload(existingAcc, `ptok-${Date.now()}`, false);
+        setParentSession(payload);
+        pushToast(`مرحباً بكِ ${payload.parent.fullName}`);
+        return;
+      }
     }
 
     const now = new Date().toISOString();
@@ -3041,8 +3050,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const newAccount = {
       id: newParentId,
       accessCode: newAccessCode,
-      fullName: input.parentName.trim(),
-      password: input.password,
+      fullName: cleanParentName,
       createdAt: now,
     };
 
@@ -3120,53 +3128,33 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     pushToast(`تم إنشاء حسابكِ بنجاح · رمز دخولكِ: ${newAccessCode}`);
   };
 
-  const loginParent = async (accessCode: string, password: string) => {
+  const loginParentByCode = async (accessCode: string) => {
     if (isSupabaseLive) {
-      const payload = await SupabaseBackend.loginParentAccount(accessCode, password);
+      const payload = await SupabaseBackend.loginParentByCode(accessCode);
       setParentSession(payload);
       pushToast(`مرحباً بكِ ${payload.parent.fullName}`);
       return;
     }
 
     const cleanCode = accessCode.trim().toUpperCase();
-    const acc = previewParentAccounts.find(
-      (a) => a.accessCode.toUpperCase() === cleanCode && a.password === password
-    );
+    if (!cleanCode) {
+      throw new Error('يرجى إدخال رمز الدخول الخاص بولي الأمر.');
+    }
+    const acc = previewParentAccounts.find((a) => a.accessCode.toUpperCase() === cleanCode);
     if (!acc) {
-      throw new Error('رمز الدخول أو كلمة المرور غير صحيحة.');
+      if (
+        cleanCode.startsWith('STD-') ||
+        students.some((s) => s.linkCode.toUpperCase() === cleanCode)
+      ) {
+        throw new Error(
+          'هذا رمز ربط الطالبة. يرجى اختيار خيار «برمز الطالبة» وإدخال اسم الطالبة واسم ولي الأمر وصلة القرابة للربط أو الدخول.'
+        );
+      }
+      throw new Error('رمز الدخول غير صحيح. يرجى التحقق من الرمز والمحاولة مرة أخرى.');
     }
     const payload = buildPreviewParentPayload(acc, `ptok-${Date.now()}`, false);
     setParentSession(payload);
     pushToast(`مرحباً بكِ ${payload.parent.fullName}`);
-  };
-
-  const recoverParent = async (input: {
-    studentName: string;
-    parentName: string;
-    relation: ParentRelation;
-    linkCode: string;
-    newPassword: string;
-  }) => {
-    if (isSupabaseLive) {
-      const payload = await SupabaseBackend.recoverParentAccess(input);
-      setParentSession(payload);
-      pushToast('تمت استعادة الحساب وتحديث كلمة المرور بنجاح');
-      return;
-    }
-
-    const cleanCode = input.linkCode.trim().toUpperCase();
-    const student = students.find((s) => s.linkCode.toUpperCase() === cleanCode);
-    if (!student) throw new Error('رمز الربط الخاص بالطالبة غير صحيح.');
-    const lp = student.linkedParents.find(
-      (p) => p.relation === input.relation && p.parentName.trim() === input.parentName.trim()
-    );
-    if (!lp) throw new Error('لم يُعثر على حساب ولي أمر مطابق لهذه البيانات.');
-    const acc = previewParentAccounts.find((a) => a.id === lp.parentId);
-    if (!acc) throw new Error('الحساب غير موجود.');
-    const updatedAcc = { ...acc, password: input.newPassword };
-    setPreviewParentAccounts((prev) => prev.map((a) => (a.id === acc.id ? updatedAcc : a)));
-    setParentSession(buildPreviewParentPayload(updatedAcc, `ptok-${Date.now()}`, false));
-    pushToast('تمت استعادة الوصول وتعيين كلمة المرور الجديدة بنجاح');
   };
 
   const refreshParentPortal = useCallback(
@@ -3531,9 +3519,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         markTeacherMessagesRead,
         getParentPortalAttachmentUrl,
         parentSession,
-        registerParent,
-        loginParent,
-        recoverParent,
+        enterParentWithStudentCode,
+        loginParentByCode,
         refreshParentPortal,
         linkAnotherStudentForParent,
         sendParentChatMessage,

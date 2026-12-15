@@ -242,7 +242,7 @@ export const ParentPortalView: React.FC = () => {
                   <span>تم إنشاء حسابكِ بنجاح — احتفظي برمز الدخول الخاص بكِ</span>
                 </p>
                 <p className="text-xs text-[#3F573C] leading-relaxed">
-                  للدخول الآمن في المرات القادمة دون الحاجة لرقم جوال أو بريد إلكتروني، استخدمي رمز الدخول التالي مع كلمة المرور التي اخترتِها:
+                  للدخول السريع في المرات القادمة دون الحاجة لكلمة مرور أو رقم جوال أو بريد إلكتروني، يكفي إدخال رمز الدخول التالي:
                 </p>
               </div>
               <button
@@ -458,7 +458,7 @@ export const ParentPortalView: React.FC = () => {
                   <p className="font-mono-num text-sm font-bold text-[#3F573C]" dir="ltr">
                     {activeStudent.linkCode}
                   </p>
-                  <p className="text-[11px] text-[#666560]">ثابت ودائم لربط الأسرة أو استعادة الوصول</p>
+                  <p className="text-[11px] text-[#666560]">ثابت ودائم لربط الأسرة والدخول المباشر</p>
                 </div>
               </div>
 

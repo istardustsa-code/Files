@@ -115,6 +115,7 @@ export const SupabaseSetupModal: React.FC<SupabaseSetupModalProps> = ({ isOpen, 
               <li>20261123000005_temporary_visit_codes.sql</li>
               <li>20261123000006_increase_file_limit_and_large_docs.sql</li>
               <li>20261214000007_parent_portal.sql</li>
+              <li>20261214000008_parent_portal_passwordless.sql</li>
             </ul>
           </li>
 

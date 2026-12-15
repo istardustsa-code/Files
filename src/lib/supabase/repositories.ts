@@ -1325,49 +1325,27 @@ export const SupabaseBackend = {
     return data.signedUrl;
   },
 
-  async registerParentAccount(input: {
+  async enterParentWithStudentCode(input: {
     studentName: string;
     parentName: string;
     relation: ParentRelation;
     linkCode: string;
-    password: string;
   }): Promise<ParentSessionPayload> {
     const client = requireClient();
-    const { data, error } = await client.rpc('register_parent_account', {
+    const { data, error } = await client.rpc('enter_parent_with_student_code', {
       p_student_name: input.studentName,
       p_parent_name: input.parentName,
       p_relation: input.relation,
       p_link_code: input.linkCode.trim().toUpperCase(),
-      p_password: input.password,
-    });
-    if (error) throw error;
-    return { ...(data as ParentSessionPayload), isNewlyCreated: true };
-  },
-
-  async loginParentAccount(accessCode: string, password: string): Promise<ParentSessionPayload> {
-    const client = requireClient();
-    const { data, error } = await client.rpc('login_parent_account', {
-      p_access_code: accessCode.trim().toUpperCase(),
-      p_password: password,
     });
     if (error) throw error;
     return data as ParentSessionPayload;
   },
 
-  async recoverParentAccess(input: {
-    studentName: string;
-    parentName: string;
-    relation: ParentRelation;
-    linkCode: string;
-    newPassword: string;
-  }): Promise<ParentSessionPayload> {
+  async loginParentByCode(accessCode: string): Promise<ParentSessionPayload> {
     const client = requireClient();
-    const { data, error } = await client.rpc('recover_parent_access', {
-      p_student_name: input.studentName,
-      p_parent_name: input.parentName,
-      p_relation: input.relation,
-      p_link_code: input.linkCode.trim().toUpperCase(),
-      p_new_password: input.newPassword,
+    const { data, error } = await client.rpc('login_parent_by_code', {
+      p_access_code: accessCode.trim().toUpperCase(),
     });
     if (error) throw error;
     return data as ParentSessionPayload;
