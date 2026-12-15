@@ -1,4 +1,5 @@
 import {
+  PARENT_PORTAL_BUCKET,
   PRIVATE_FILES_BUCKET,
   PUBLIC_BRANDING_BUCKET,
   sendAnonRpcKeepalive,
@@ -35,13 +36,21 @@ import type {
   GuestVisitSessionPayload,
   GuestVisitTeacherSummary,
   NotificationItem,
+  ParentConversation,
+  ParentMessage,
+  ParentRelation,
+  ParentSessionPayload,
   PlatformBranding,
   PlatformSettings,
+  PortalAttachment,
   PortfolioFile,
   PortfolioSection,
   ReviewStatus,
   RolePermissionSet,
   School,
+  StudentPortfolioItem,
+  StudentRecord,
+  StudentWorkCategory,
   TeacherVisitCode,
   TeacherVisitLog,
   UserAccount,
@@ -792,6 +801,8 @@ export const SupabaseBackend = {
     if (updates.managerId !== undefined) payload.manager_id = updates.managerId || null;
     if (updates.allowManagerView !== undefined)
       payload.allow_manager_view = updates.allowManagerView;
+    if (updates.parentPortalEnabled !== undefined)
+      payload.parent_portal_enabled = updates.parentPortalEnabled;
     if (updates.isActive !== undefined) payload.is_active = updates.isActive;
 
     const { error } = await client.from('profiles').update(payload).eq('id', id);
@@ -1106,5 +1117,369 @@ export const SupabaseBackend = {
     if (error) throw error;
     return data.signedUrl;
   },
+
+  // --------------------------------------------------------------------------
+  // Parent Portal (بوابة ولي الأمر) & Teacher "طالباتي"
+  // --------------------------------------------------------------------------
+  async loadTeacherParentPortalData(): Promise<{
+    students: StudentRecord[];
+    works: StudentPortfolioItem[];
+    conversations: ParentConversation[];
+    messages: ParentMessage[];
+  }> {
+    const client = requireClient();
+    const { data, error } = await client.rpc('get_teacher_parent_portal_data');
+    if (error) throw error;
+    const raw = (data ?? {}) as {
+      students?: StudentRecord[];
+      works?: StudentPortfolioItem[];
+      conversations?: ParentConversation[];
+      messages?: ParentMessage[];
+    };
+    return {
+      students: raw.students ?? [],
+      works: raw.works ?? [],
+      conversations: raw.conversations ?? [],
+      messages: raw.messages ?? [],
+    };
+  },
+
+  async createStudent(
+    teacherId: string,
+    input: { fullName: string; grade: string; classroom: string; notes?: string }
+  ): Promise<StudentRecord> {
+    const client = requireClient();
+    const { data, error } = await client
+      .from('students')
+      .insert({
+        teacher_id: teacherId,
+        full_name: input.fullName.trim(),
+        grade: input.grade.trim(),
+        classroom: input.classroom.trim(),
+        notes: (input.notes ?? '').trim(),
+        link_code: '',
+      })
+      .select()
+      .single<{
+        id: string;
+        teacher_id: string;
+        full_name: string;
+        grade: string;
+        classroom: string;
+        link_code: string;
+        notes: string;
+        created_at: string;
+        updated_at: string;
+      }>();
+    if (error) throw error;
+    return {
+      id: data.id,
+      teacherId: data.teacher_id,
+      fullName: data.full_name,
+      grade: data.grade,
+      classroom: data.classroom,
+      linkCode: data.link_code,
+      notes: data.notes,
+      createdAt: data.created_at,
+      updatedAt: data.updated_at,
+      linkedParents: [],
+    };
+  },
+
+  async updateStudent(
+    studentId: string,
+    updates: { fullName: string; grade: string; classroom: string; notes?: string }
+  ): Promise<void> {
+    const client = requireClient();
+    const { error } = await client
+      .from('students')
+      .update({
+        full_name: updates.fullName.trim(),
+        grade: updates.grade.trim(),
+        classroom: updates.classroom.trim(),
+        notes: (updates.notes ?? '').trim(),
+      })
+      .eq('id', studentId);
+    if (error) throw error;
+  },
+
+  async deleteStudent(studentId: string): Promise<void> {
+    const client = requireClient();
+    const { error } = await client.from('students').delete().eq('id', studentId);
+    if (error) throw error;
+  },
+
+  async uploadTeacherPortalAttachments(
+    teacherId: string,
+    subFolder: string,
+    files: File[]
+  ): Promise<PortalAttachment[]> {
+    const client = requireClient();
+    const uploaded: PortalAttachment[] = [];
+    for (const file of files) {
+      const asciiName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_') || 'file';
+      const path = `${teacherId}/${subFolder}/${crypto.randomUUID()}_${asciiName}`;
+      const { error } = await client.storage.from(PARENT_PORTAL_BUCKET).upload(path, file, {
+        cacheControl: '3600',
+        upsert: false,
+        contentType: file.type || 'application/octet-stream',
+      });
+      if (error) {
+        if (uploaded.length > 0) {
+          await client.storage
+            .from(PARENT_PORTAL_BUCKET)
+            .remove(uploaded.map((u) => u.path))
+            .catch(() => undefined);
+        }
+        throw error;
+      }
+      uploaded.push({
+        id: crypto.randomUUID(),
+        name: file.name,
+        path,
+        mimeType: file.type || 'application/octet-stream',
+        sizeBytes: file.size,
+      });
+    }
+    return uploaded;
+  },
+
+  async addStudentWork(input: {
+    studentId: string;
+    title: string;
+    description: string;
+    category: StudentWorkCategory;
+    itemDate: string;
+    attachments: PortalAttachment[];
+  }): Promise<StudentPortfolioItem> {
+    const client = requireClient();
+    const { data, error } = await client.rpc('teacher_add_student_work', {
+      p_student_id: input.studentId,
+      p_title: input.title,
+      p_description: input.description,
+      p_category: input.category,
+      p_item_date: input.itemDate,
+      p_attachments: input.attachments,
+    });
+    if (error) throw error;
+    return data as StudentPortfolioItem;
+  },
+
+  async deleteStudentWork(work: StudentPortfolioItem): Promise<void> {
+    const client = requireClient();
+    const { error } = await client.from('student_portfolio_items').delete().eq('id', work.id);
+    if (error) throw error;
+    const paths = (work.attachments ?? []).map((a) => a.path).filter(Boolean);
+    if (paths.length > 0) {
+      await client.storage.from(PARENT_PORTAL_BUCKET).remove(paths).catch(() => undefined);
+    }
+  },
+
+  async sendTeacherParentMessage(
+    conversationId: string,
+    body: string,
+    attachments: PortalAttachment[] = []
+  ): Promise<ParentMessage> {
+    const client = requireClient();
+    const { data, error } = await client.rpc('teacher_send_parent_message', {
+      p_conversation_id: conversationId,
+      p_body: body,
+      p_attachments: attachments,
+    });
+    if (error) throw error;
+    return data as ParentMessage;
+  },
+
+  async sendTeacherNoteToStudentParents(
+    studentId: string,
+    title: string,
+    message: string
+  ): Promise<number> {
+    const client = requireClient();
+    const { data, error } = await client.rpc('teacher_send_student_note', {
+      p_student_id: studentId,
+      p_title: title,
+      p_message: message,
+    });
+    if (error) throw error;
+    return Number(data ?? 0);
+  },
+
+  async markTeacherMessagesRead(conversationId: string): Promise<void> {
+    const client = requireClient();
+    const { error } = await client.rpc('teacher_mark_conversation_read', {
+      p_conversation_id: conversationId,
+    });
+    if (error) throw error;
+  },
+
+  async getSignedParentPortalFileUrl(
+    storagePath: string,
+    expiresInSeconds = 1800
+  ): Promise<string> {
+    const client = requireClient();
+    const { data, error } = await client.storage
+      .from(PARENT_PORTAL_BUCKET)
+      .createSignedUrl(storagePath, expiresInSeconds);
+    if (error) throw error;
+    return data.signedUrl;
+  },
+
+  async registerParentAccount(input: {
+    studentName: string;
+    parentName: string;
+    relation: ParentRelation;
+    linkCode: string;
+    password: string;
+  }): Promise<ParentSessionPayload> {
+    const client = requireClient();
+    const { data, error } = await client.rpc('register_parent_account', {
+      p_student_name: input.studentName,
+      p_parent_name: input.parentName,
+      p_relation: input.relation,
+      p_link_code: input.linkCode.trim().toUpperCase(),
+      p_password: input.password,
+    });
+    if (error) throw error;
+    return { ...(data as ParentSessionPayload), isNewlyCreated: true };
+  },
+
+  async loginParentAccount(accessCode: string, password: string): Promise<ParentSessionPayload> {
+    const client = requireClient();
+    const { data, error } = await client.rpc('login_parent_account', {
+      p_access_code: accessCode.trim().toUpperCase(),
+      p_password: password,
+    });
+    if (error) throw error;
+    return data as ParentSessionPayload;
+  },
+
+  async recoverParentAccess(input: {
+    studentName: string;
+    parentName: string;
+    relation: ParentRelation;
+    linkCode: string;
+    newPassword: string;
+  }): Promise<ParentSessionPayload> {
+    const client = requireClient();
+    const { data, error } = await client.rpc('recover_parent_access', {
+      p_student_name: input.studentName,
+      p_parent_name: input.parentName,
+      p_relation: input.relation,
+      p_link_code: input.linkCode.trim().toUpperCase(),
+      p_new_password: input.newPassword,
+    });
+    if (error) throw error;
+    return data as ParentSessionPayload;
+  },
+
+  async fetchParentPortalData(sessionToken: string): Promise<ParentSessionPayload> {
+    const client = requireClient();
+    const { data, error } = await client.rpc('get_parent_portal_data', {
+      p_session_token: sessionToken,
+    });
+    if (error) throw error;
+    return data as ParentSessionPayload;
+  },
+
+  async linkStudentToParent(
+    sessionToken: string,
+    input: { studentName: string; linkCode: string; relation: ParentRelation }
+  ): Promise<ParentSessionPayload> {
+    const client = requireClient();
+    const { data, error } = await client.rpc('link_student_to_parent', {
+      p_session_token: sessionToken,
+      p_student_name: input.studentName,
+      p_link_code: input.linkCode.trim().toUpperCase(),
+      p_relation: input.relation,
+    });
+    if (error) throw error;
+    return data as ParentSessionPayload;
+  },
+
+  async uploadParentChatAttachments(
+    sessionToken: string,
+    conversationId: string,
+    files: File[]
+  ): Promise<PortalAttachment[]> {
+    const client = requireClient();
+    const uploaded: PortalAttachment[] = [];
+    for (const file of files) {
+      const { data: ticketPath, error: ticketError } = await client.rpc(
+        'create_parent_upload_ticket',
+        {
+          p_session_token: sessionToken,
+          p_conversation_id: conversationId,
+          p_file_name: file.name,
+        }
+      );
+      if (ticketError || !ticketPath) {
+        throw ticketError ?? new Error('تعذر تجهيز تصريح رفع المرفق.');
+      }
+
+      const storagePath = String(ticketPath);
+      const { error: uploadError } = await client.storage
+        .from(PARENT_PORTAL_BUCKET)
+        .upload(storagePath, file, {
+          cacheControl: '3600',
+          upsert: false,
+          contentType: file.type || 'application/octet-stream',
+        });
+      if (uploadError) throw uploadError;
+
+      uploaded.push({
+        id: crypto.randomUUID(),
+        name: file.name,
+        path: storagePath,
+        mimeType: file.type || 'application/octet-stream',
+        sizeBytes: file.size,
+      });
+    }
+    return uploaded;
+  },
+
+  async sendParentMessage(
+    sessionToken: string,
+    conversationId: string,
+    body: string,
+    attachments: PortalAttachment[] = []
+  ): Promise<ParentMessage> {
+    const client = requireClient();
+    const { data, error } = await client.rpc('send_parent_message', {
+      p_session_token: sessionToken,
+      p_conversation_id: conversationId,
+      p_body: body,
+      p_attachments: attachments,
+    });
+    if (error) throw error;
+    return data as ParentMessage;
+  },
+
+  async markParentMessagesRead(sessionToken: string, conversationId: string): Promise<void> {
+    const client = requireClient();
+    const { error } = await client.rpc('mark_parent_messages_read', {
+      p_session_token: sessionToken,
+      p_conversation_id: conversationId,
+    });
+    if (error) throw error;
+  },
+
+  async markParentNotificationsRead(
+    sessionToken: string,
+    notificationId?: string
+  ): Promise<void> {
+    const client = requireClient();
+    const { error } = await client.rpc('mark_parent_notifications_read', {
+      p_session_token: sessionToken,
+      p_notification_id: notificationId ?? null,
+    });
+    if (error) throw error;
+  },
+
+  async logoutParentSession(sessionToken: string): Promise<void> {
+    if (!supabase || !sessionToken) return;
+    await supabase.rpc('logout_parent_session', { p_session_token: sessionToken });
+  },
 };
+
 

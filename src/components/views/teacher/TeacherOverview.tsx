@@ -14,6 +14,7 @@ import {
   FilePlus2,
   FolderOpen,
   Zap,
+  Users,
 } from 'lucide-react';
 import { usePlatform } from '../../../context/PlatformContext';
 import { UploadFileModal } from '../../common/UploadFileModal';
@@ -48,6 +49,8 @@ export const TeacherOverview: React.FC = () => {
     uploadProgress,
     myVisitCode,
     myVisitLogs,
+    parentPortalEnabled,
+    teacherParentUnreadCount,
     pushToast,
   } = usePlatform();
 
@@ -207,6 +210,27 @@ export const TeacherOverview: React.FC = () => {
                   ? 'مفعل'
                   : 'متوقف'}
             </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTeacherNav('my_students')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl border border-[#D9C9B5]/80 bg-[#F7F5F0] hover:bg-[#D9C9B5]/40 text-[#454943] transition-colors whitespace-nowrap"
+          >
+            <Users size={16} className="text-[#556952]" />
+            <span>طالباتي وبوابة ولي الأمر</span>
+            {teacherParentUnreadCount > 0 ? (
+              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#8A5E56] text-white tabular-nums">
+                {teacherParentUnreadCount} جديد
+              </span>
+            ) : (
+              <span
+                className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
+                  parentPortalEnabled ? 'bg-[#556952] text-white' : 'bg-white text-[#666560]'
+                }`}
+              >
+                {parentPortalEnabled ? 'مفعّل' : 'متوقف'}
+              </span>
+            )}
           </button>
           <button
             type="button"

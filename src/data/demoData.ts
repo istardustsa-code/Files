@@ -3,12 +3,17 @@ import type {
   ActivityLogEntry,
   EducationalGroup,
   NotificationItem,
+  ParentConversation,
+  ParentMessage,
+  ParentNotification,
   PlatformBranding,
   PlatformSettings,
   PortfolioFile,
   PortfolioSection,
   RolePermissionSet,
   School,
+  StudentPortfolioItem,
+  StudentRecord,
   UserAccount,
   UserRole,
 } from '../types/platform';
@@ -788,3 +793,122 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
     showQuickUpload: true,
   },
 };
+
+export const DEMO_STUDENTS: StudentRecord[] = [
+  {
+    id: 'std-demo-1',
+    teacherId: 'usr-tch-1',
+    fullName: 'جود خالد العتيبي',
+    grade: 'الصف الخامس',
+    classroom: 'أ',
+    linkCode: 'STD-842915',
+    notes: 'طالبة متميزة في التفكير العلمي والمشاركة الصفية.',
+    createdAt: '2026-10-01T08:00:00Z',
+    updatedAt: '2026-11-18T08:00:00Z',
+    linkedParents: [
+      {
+        parentId: 'par-demo-1',
+        parentName: 'أم جود العتيبي',
+        relation: 'الأم',
+        accessCode: 'PAR-501290',
+        linkedAt: '2026-10-03T10:00:00Z',
+      },
+    ],
+  },
+  {
+    id: 'std-demo-2',
+    teacherId: 'usr-tch-1',
+    fullName: 'ليان سعد الدوسري',
+    grade: 'الصف الخامس',
+    classroom: 'ب',
+    linkCode: 'STD-394120',
+    notes: 'تتقدم بثبات في مشروع التجارب العلمية.',
+    createdAt: '2026-10-02T08:00:00Z',
+    updatedAt: '2026-11-18T08:00:00Z',
+    linkedParents: [],
+  },
+];
+
+export const DEMO_STUDENT_WORKS: StudentPortfolioItem[] = [
+  {
+    id: 'wrk-demo-1',
+    studentId: 'std-demo-1',
+    teacherId: 'usr-tch-1',
+    title: 'مشروع دورة المياه في الطبيعة',
+    description: 'نموذج إبداعي متقن وعرض شفهي رائع أمام زميلاتها في الصف.',
+    category: 'عمل مميز',
+    itemDate: '2026-11-15',
+    attachments: [],
+    createdAt: '2026-11-15T10:30:00Z',
+  },
+  {
+    id: 'wrk-demo-2',
+    studentId: 'std-demo-1',
+    teacherId: 'usr-tch-1',
+    title: 'شهادة نجمة الأسبوع في العلوم',
+    description: 'تقديراً لالتزامها وإبداعها في تنفيذ التجربة العملية.',
+    category: 'شهادة شكر',
+    itemDate: '2026-11-10',
+    attachments: [],
+    createdAt: '2026-11-10T11:00:00Z',
+  },
+];
+
+export const DEMO_PARENT_CONVERSATIONS: ParentConversation[] = [
+  {
+    id: 'conv-demo-1',
+    teacherId: 'usr-tch-1',
+    studentId: 'std-demo-1',
+    studentName: 'جود خالد العتيبي',
+    parentId: 'par-demo-1',
+    parentName: 'أم جود العتيبي',
+    relation: 'الأم',
+    lastMessageAt: '2026-11-18T09:15:00Z',
+    lastMessagePreview: 'شكراً لكِ أستاذة على اهتمامك ومتابعتك المستمرة لابنتي.',
+    unreadForTeacher: 1,
+    createdAt: '2026-10-03T10:05:00Z',
+  },
+];
+
+export const DEMO_PARENT_MESSAGES: ParentMessage[] = [
+  {
+    id: 'msg-demo-1',
+    conversationId: 'conv-demo-1',
+    senderType: 'teacher',
+    senderName: 'نورة الحربي',
+    body: 'السلام عليكم أم جود، أبارك لكِ تميز جود اليوم في مشروع العلوم وحماسها الرائع.',
+    attachments: [],
+    isReadByTeacher: true,
+    readByTeacherAt: '2026-11-18T08:30:00Z',
+    isReadByParent: true,
+    readByParentAt: '2026-11-18T08:45:00Z',
+    createdAt: '2026-11-18T08:30:00Z',
+  },
+  {
+    id: 'msg-demo-2',
+    conversationId: 'conv-demo-1',
+    senderType: 'parent',
+    senderName: 'أم جود العتيبي',
+    body: 'شكراً لكِ أستاذة على اهتمامك ومتابعتك المستمرة لابنتي.',
+    attachments: [],
+    isReadByTeacher: false,
+    isReadByParent: true,
+    readByParentAt: '2026-11-18T09:15:00Z',
+    createdAt: '2026-11-18T09:15:00Z',
+  },
+];
+
+export const DEMO_PARENT_NOTIFICATIONS: ParentNotification[] = [
+  {
+    id: 'pnot-demo-1',
+    parentId: 'par-demo-1',
+    studentId: 'std-demo-1',
+    teacherId: 'usr-tch-1',
+    kind: 'work',
+    title: 'إضافة عمل مميز جديد للطالبة جود خالد العتيبي',
+    message: 'أضافت أ. نورة الحربي: مشروع دورة المياه في الطبيعة',
+    isRead: false,
+    createdAt: '2026-11-15T10:30:00Z',
+  },
+];
+

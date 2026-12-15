@@ -10,6 +10,7 @@ import { AuthScreen } from './components/auth/AuthScreen';
 import { LogoMark } from './components/common/LogoMark';
 import { ToastContainer } from './components/common/ToastContainer';
 import { GuestPortfolioView } from './components/views/guest/GuestPortfolioView';
+import { ParentPortalView } from './components/views/parent/ParentPortalView';
 
 // Super Admin Views
 import { SuperAdminOverview } from './components/views/super-admin/SuperAdminOverview';
@@ -32,6 +33,7 @@ import { ManagerReviewView } from './components/views/manager/ManagerReviewView'
 import { TeacherOverview } from './components/views/teacher/TeacherOverview';
 import { TeacherPortfolioView } from './components/views/teacher/TeacherPortfolioView';
 import { TeacherProfileView } from './components/views/teacher/TeacherProfileView';
+import { TeacherStudentsView } from './components/views/teacher/TeacherStudentsView';
 
 // Shared Views
 import { FileManagementView } from './components/views/shared/FileManagementView';
@@ -53,9 +55,20 @@ const WorkspaceRouter: React.FC = () => {
     teacherNav,
     branding,
     guestVisitSession,
+    parentSession,
   } = usePlatform();
 
   const [previewEntered, setPreviewEntered] = useState(false);
+
+  // Active Parent Portal Session (isolated to linked daughter(s) only)
+  if (parentSession) {
+    return (
+      <>
+        <ParentPortalView />
+        <ToastContainer />
+      </>
+    );
+  }
 
   // Active Temporary Visit Code Guest View (strictly read-only, no signup required)
   if (guestVisitSession) {
@@ -239,6 +252,7 @@ const WorkspaceRouter: React.FC = () => {
     my_evidence: { title: 'الشواهد التعليمية', sub: 'استراتيجيات التدريس وأوراق العمل ونواتج التعلم' },
     my_sections: { title: 'مستنداتي وأقسامي', sub: 'أقسامك المخصصة ومساحتك المرنة' },
     my_files: { title: 'إدارة ملفاتي', sub: 'البحث، التعديل، الاستبدال، وسلة المحذوفات الخاصة بك' },
+    my_students: { title: 'طالباتي', sub: 'إدارة الطالبات وبوابة ولي الأمر والمراسلات الخاصة' },
     notifications: { title: 'الإشعارات', sub: 'تنبيهات المراجعة والاعتماد والتعاميم' },
     profile: { title: 'الملف الشخصي', sub: 'بياناتك المهنية وجهة العمل' },
   };
@@ -258,6 +272,7 @@ const WorkspaceRouter: React.FC = () => {
       {teacherNav === 'my_evidence' && <TeacherPortfolioView focusMode="evidence" />}
       {teacherNav === 'my_sections' && <TeacherPortfolioView focusMode="custom_sections" />}
       {teacherNav === 'my_files' && <FileManagementView />}
+      {teacherNav === 'my_students' && <TeacherStudentsView />}
       {teacherNav === 'notifications' && <NotificationsView />}
       {teacherNav === 'profile' && <TeacherProfileView />}
     </AppShell>

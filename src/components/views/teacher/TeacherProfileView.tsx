@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, Save, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, Save, ShieldCheck, Users } from 'lucide-react';
 import { usePlatform } from '../../../context/PlatformContext';
 
 export const TeacherProfileView: React.FC = () => {
@@ -10,7 +10,10 @@ export const TeacherProfileView: React.FC = () => {
     users,
     updateUser,
     toggleManagerViewPermission,
+    parentPortalEnabled,
+    toggleParentPortal,
     joinSchoolByCode,
+    setTeacherNav,
   } = usePlatform();
 
   const [fullName, setFullName] = useState(currentUser.fullName);
@@ -177,6 +180,70 @@ export const TeacherProfileView: React.FC = () => {
               ? 'إيقاف اطلاع المدير على ملفي'
               : 'السماح للمدير بالاطلاع على ملفي'}
           </button>
+        </div>
+
+        {/* Teacher Setting: Parent Portal ON / OFF */}
+        <div className="bg-white border border-[#D9C9B5]/70 rounded-2xl p-6 space-y-4">
+          <div className="flex items-start gap-2.5">
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                parentPortalEnabled
+                  ? 'bg-[#A8B9A5]/30 text-[#466143]'
+                  : 'bg-[#D8BDB7]/35 text-[#8A5E56]'
+              }`}
+            >
+              <Users size={17} />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-[#454943]">
+                إعدادات بوابة ولي الأمر
+              </h3>
+              <p className="text-xs text-[#666560] mt-0.5 leading-relaxed">
+                تحكمي بنفسكِ في تشغيل أو إيقاف وصول أولياء أمور طالباتكِ لبوابة ولي الأمر.
+              </p>
+            </div>
+          </div>
+
+          <div
+            className={`p-3.5 rounded-xl border text-xs leading-relaxed ${
+              parentPortalEnabled
+                ? 'bg-[#A8B9A5]/15 border-[#A8B9A5]/50 text-[#3F573C]'
+                : 'bg-[#D8BDB7]/20 border-[#D8BDB7]/60 text-[#7B4B43]'
+            }`}
+          >
+            {parentPortalEnabled ? (
+              <p>
+                <strong>مفعّلة:</strong> يمكن لأولياء أمور طالباتكِ متابعة أعمال بناتهن والتواصل معكِ بأمان دون ظهور ملفاتكِ المهنية.
+              </p>
+            ) : (
+              <p>
+                <strong>متوقفة مؤقتاً:</strong> تم إيقاف دخول أولياء الأمور مع الاحتفاظ الكامل بجميع بيانات الطالبات والمحادثات دون حذف.
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => void toggleParentPortal(!parentPortalEnabled)}
+              className={`w-full py-2.5 px-4 text-xs font-medium rounded-xl transition-colors ${
+                parentPortalEnabled
+                  ? 'bg-[#F7F5F0] border border-[#D9C9B5] text-[#454943] hover:bg-[#EFECE4]'
+                  : 'bg-[#556952] text-white hover:bg-[#455742]'
+              }`}
+            >
+              {parentPortalEnabled
+                ? 'إيقاف بوابة ولي الأمر مؤقتاً'
+                : 'تشغيل بوابة ولي الأمر'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTeacherNav('my_students')}
+              className="w-full py-2 px-4 text-xs font-medium text-[#556952] hover:bg-[#F7F5F0] rounded-xl border border-[#D9C9B5]/60"
+            >
+              الانتقال إلى قسم «طالباتي»
+            </button>
+          </div>
         </div>
       </div>
 

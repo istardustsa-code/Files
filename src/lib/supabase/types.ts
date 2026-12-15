@@ -51,6 +51,7 @@ export interface SupabaseProfileRow {
   group_id: string | null;
   manager_id: string | null;
   allow_manager_view?: boolean;
+  parent_portal_enabled?: boolean;
   is_active: boolean;
   storage_quota_mb: number;
   created_at: string;
@@ -210,6 +211,7 @@ export function mapProfileRow(
     groupId: row.group_id ?? undefined,
     managerId: row.manager_id ?? undefined,
     allowManagerView: row.allow_manager_view ?? true,
+    parentPortalEnabled: row.parent_portal_enabled ?? true,
     assignedSchoolIds: row.role === 'manager' ? assignedSchoolIds : undefined,
     assignedGroupIds: row.role === 'manager' ? assignedGroupIds : undefined,
     isActive: row.is_active,

@@ -9,8 +9,13 @@ import {
   DEMO_FILES,
   DEMO_GROUPS,
   DEMO_NOTIFICATIONS,
+  DEMO_PARENT_CONVERSATIONS,
+  DEMO_PARENT_MESSAGES,
+  DEMO_PARENT_NOTIFICATIONS,
   DEMO_SCHOOLS,
   DEMO_SECTIONS,
+  DEMO_STUDENT_WORKS,
+  DEMO_STUDENTS,
   DEMO_USERS,
 } from '../data/demoData';
 import { isSupabaseConfigured, supabase } from '../lib/supabase/client';
@@ -25,13 +30,22 @@ import type {
   GuestVisitSessionPayload,
   ManagerNavId,
   NotificationItem,
+  ParentConversation,
+  ParentMessage,
+  ParentNotification,
+  ParentRelation,
+  ParentSessionPayload,
   PlatformBranding,
   PlatformSettings,
+  PortalAttachment,
   PortfolioFile,
   PortfolioSection,
   ReviewStatus,
   RolePermissionSet,
   School,
+  StudentPortfolioItem,
+  StudentRecord,
+  StudentWorkCategory,
   SuperAdminNavId,
   TeacherNavId,
   TeacherVisitCode,
@@ -194,6 +208,81 @@ interface PlatformContextValue {
   exitGuestVisitSession: () => Promise<void>;
   getGuestSignedFileUrl: (file: PortfolioFile) => Promise<string | null>;
 
+  // Parent Portal (بوابة ولي الأمر) & Teacher "طالباتي"
+  parentPortalEnabled: boolean;
+  toggleParentPortal: (enabled: boolean) => Promise<void>;
+  students: StudentRecord[];
+  studentWorks: StudentPortfolioItem[];
+  parentConversations: ParentConversation[];
+  parentMessages: ParentMessage[];
+  parentPortalLoading: boolean;
+  teacherParentUnreadCount: number;
+  loadTeacherParentPortalData: (silent?: boolean) => Promise<void>;
+  createStudent: (input: {
+    fullName: string;
+    grade: string;
+    classroom: string;
+    notes?: string;
+  }) => Promise<StudentRecord | null>;
+  updateStudent: (
+    studentId: string,
+    updates: { fullName: string; grade: string; classroom: string; notes?: string }
+  ) => Promise<void>;
+  deleteStudent: (studentId: string) => Promise<void>;
+  addStudentWork: (input: {
+    studentId: string;
+    title: string;
+    description: string;
+    category: StudentWorkCategory;
+    itemDate: string;
+    files?: File[];
+  }) => Promise<void>;
+  deleteStudentWork: (work: StudentPortfolioItem) => Promise<void>;
+  sendTeacherParentMessage: (
+    conversationId: string,
+    body: string,
+    files?: File[]
+  ) => Promise<void>;
+  sendTeacherNoteToStudentParents: (
+    studentId: string,
+    title: string,
+    message: string
+  ) => Promise<void>;
+  markTeacherMessagesRead: (conversationId: string) => Promise<void>;
+  getParentPortalAttachmentUrl: (attachment: PortalAttachment) => Promise<string | null>;
+
+  // Active Parent Session (strictly in-memory token, never in localStorage)
+  parentSession: ParentSessionPayload | null;
+  registerParent: (input: {
+    studentName: string;
+    parentName: string;
+    relation: ParentRelation;
+    linkCode: string;
+    password: string;
+  }) => Promise<void>;
+  loginParent: (accessCode: string, password: string) => Promise<void>;
+  recoverParent: (input: {
+    studentName: string;
+    parentName: string;
+    relation: ParentRelation;
+    linkCode: string;
+    newPassword: string;
+  }) => Promise<void>;
+  refreshParentPortal: (silent?: boolean) => Promise<void>;
+  linkAnotherStudentForParent: (input: {
+    studentName: string;
+    linkCode: string;
+    relation: ParentRelation;
+  }) => Promise<void>;
+  sendParentChatMessage: (
+    conversationId: string,
+    body: string,
+    files?: File[]
+  ) => Promise<void>;
+  markParentChatRead: (conversationId: string) => Promise<void>;
+  markParentNotificationRead: (notificationId?: string) => Promise<void>;
+  logoutParent: () => Promise<void>;
+
   // Helpers & Toasts
   getTeacherCompletionPercent: (teacherId: string) => number;
   toasts: ToastMessage[];
@@ -258,6 +347,36 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [myVisitLogs, setMyVisitLogs] = useState<TeacherVisitLog[]>([]);
   const [visitCodeLoading, setVisitCodeLoading] = useState(false);
   const [guestVisitSession, setGuestVisitSession] = useState<GuestVisitSessionPayload | null>(null);
+
+  // Parent Portal ("طالباتي" & Parent View)
+  const [students, setStudents] = useState<StudentRecord[]>(isSupabaseLive ? [] : DEMO_STUDENTS);
+  const [studentWorks, setStudentWorks] = useState<StudentPortfolioItem[]>(
+    isSupabaseLive ? [] : DEMO_STUDENT_WORKS
+  );
+  const [parentConversations, setParentConversations] = useState<ParentConversation[]>(
+    isSupabaseLive ? [] : DEMO_PARENT_CONVERSATIONS
+  );
+  const [parentMessages, setParentMessages] = useState<ParentMessage[]>(
+    isSupabaseLive ? [] : DEMO_PARENT_MESSAGES
+  );
+  const [parentPortalLoading, setParentPortalLoading] = useState(false);
+  const [parentSession, setParentSession] = useState<ParentSessionPayload | null>(null);
+
+  // Local preview-mode stores for Parent Portal testing when Supabase is not configured
+  const [previewParentAccounts, setPreviewParentAccounts] = useState<
+    { id: string; accessCode: string; fullName: string; password: string; createdAt: string }[]
+  >([
+    {
+      id: 'par-demo-1',
+      accessCode: 'PAR-501290',
+      fullName: 'أم جود العتيبي',
+      password: 'demo1234',
+      createdAt: '2026-10-03T10:00:00Z',
+    },
+  ]);
+  const [previewParentNotifications, setPreviewParentNotifications] = useState<ParentNotification[]>(
+    isSupabaseLive ? [] : DEMO_PARENT_NOTIFICATIONS
+  );
 
   const pushToast = useCallback((text: string, tone: ToastMessage['tone'] = 'success') => {
     const id = `tst-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -349,6 +468,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setActivityLogs([]);
         setMyVisitCode(null);
         setMyVisitLogs([]);
+        setStudents([]);
+        setStudentWorks([]);
+        setParentConversations([]);
+        setParentMessages([]);
       }
     });
 
@@ -1576,6 +1699,26 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
   };
 
+  const toggleParentPortal = async (enabled: boolean) => {
+    if (isSupabaseLive) {
+      try {
+        await SupabaseBackend.updateProfile(currentUser.id, { parentPortalEnabled: enabled });
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'تعذر تحديث إعداد بوابة ولي الأمر', 'warning');
+        return;
+      }
+    }
+    setUsers((prev) =>
+      prev.map((u) => (u.id === currentUser.id ? { ...u, parentPortalEnabled: enabled } : u))
+    );
+    pushToast(
+      enabled
+        ? 'تم تفعيل بوابة ولي الأمر — يمكن لأولياء أمور طالباتك الدخول ومتابعة أعمال بناتهن'
+        : 'تم إيقاف بوابة ولي الأمر مؤقتاً — تم الاحتفاظ بجميع بيانات الطالبات والمحادثات بأمان',
+      enabled ? 'success' : 'info'
+    );
+  };
+
   const joinSchoolByCode = async (code: string): Promise<boolean> => {
     const cleanCode = code.trim().toUpperCase();
     if (!cleanCode) {
@@ -2267,6 +2410,1014 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [guestVisitSession?.sessionToken, guestVisitSession?.code, guestVisitSession?.teacher.id, isSupabaseLive, myVisitCode?.isActive, myVisitCode?.code, pushToast]);
 
+  // --------------------------------------------------------------------------
+  // Parent Portal ("طالباتي" & Parent View)
+  // --------------------------------------------------------------------------
+  const parentPortalEnabled = currentUser.parentPortalEnabled !== false;
+
+  const teacherStudents = useMemo(
+    () => students.filter((s) => s.teacherId === currentUser.id),
+    [students, currentUser.id]
+  );
+
+  const teacherWorks = useMemo(
+    () => studentWorks.filter((w) => w.teacherId === currentUser.id),
+    [studentWorks, currentUser.id]
+  );
+
+  const teacherConversations = useMemo(
+    () => parentConversations.filter((c) => c.teacherId === currentUser.id),
+    [parentConversations, currentUser.id]
+  );
+
+  const teacherParentUnreadCount = useMemo(
+    () =>
+      teacherConversations.reduce((acc, conv) => {
+        const unread = parentMessages.filter(
+          (m) => m.conversationId === conv.id && m.senderType === 'parent' && !m.isReadByTeacher
+        ).length;
+        return acc + unread;
+      }, 0),
+    [teacherConversations, parentMessages]
+  );
+
+  const loadTeacherParentPortalData = useCallback(
+    async (silent = false) => {
+      if (!isSupabaseLive) return;
+      if (!session?.user?.id) return;
+      if (!silent) setParentPortalLoading(true);
+      try {
+        const data = await SupabaseBackend.loadTeacherParentPortalData();
+        setStudents(data.students);
+        setStudentWorks(data.works);
+        setParentConversations(data.conversations);
+        setParentMessages(data.messages);
+      } catch (err) {
+        if (!silent) {
+          pushToast(
+            err instanceof Error ? err.message : 'تعذر تحميل بيانات طالباتي وبوابة ولي الأمر',
+            'warning'
+          );
+        }
+      } finally {
+        if (!silent) setParentPortalLoading(false);
+      }
+    },
+    [isSupabaseLive, session?.user?.id, pushToast]
+  );
+
+  useEffect(() => {
+    if (currentRole !== 'teacher') return;
+    if (!isSupabaseLive || !session?.user?.id || !workspaceLoaded) return;
+    void loadTeacherParentPortalData(true);
+  }, [currentRole, isSupabaseLive, session?.user?.id, workspaceLoaded, loadTeacherParentPortalData]);
+
+  useEffect(() => {
+    if (currentRole !== 'teacher' || teacherNav !== 'my_students' || !isSupabaseLive) return;
+    const id = window.setInterval(() => {
+      void loadTeacherParentPortalData(true);
+    }, 12000);
+    return () => window.clearInterval(id);
+  }, [currentRole, teacherNav, isSupabaseLive, loadTeacherParentPortalData]);
+
+  const createStudent = async (input: {
+    fullName: string;
+    grade: string;
+    classroom: string;
+    notes?: string;
+  }): Promise<StudentRecord | null> => {
+    if (!input.fullName.trim() || !input.grade.trim()) {
+      pushToast('يرجى كتابة اسم الطالبة والصف الدراسي', 'warning');
+      return null;
+    }
+
+    if (isSupabaseLive) {
+      try {
+        const created = await SupabaseBackend.createStudent(currentUser.id, input);
+        setStudents((prev) => [created, ...prev]);
+        pushToast(`تمت إضافة الطالبة "${created.fullName}" وإنشاء رمز الربط الدائم`);
+        return created;
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'تعذر إضافة الطالبة', 'warning');
+        return null;
+      }
+    }
+
+    const now = new Date().toISOString();
+    const randomDigits = Math.floor(100000 + Math.random() * 900000);
+    const created: StudentRecord = {
+      id: `std-${Date.now()}`,
+      teacherId: currentUser.id,
+      fullName: input.fullName.trim(),
+      grade: input.grade.trim(),
+      classroom: input.classroom.trim(),
+      linkCode: `STD-${randomDigits}`,
+      notes: (input.notes ?? '').trim(),
+      createdAt: now,
+      updatedAt: now,
+      linkedParents: [],
+    };
+    setStudents((prev) => [created, ...prev]);
+    pushToast(`تمت إضافة الطالبة "${created.fullName}" وإنشاء رمز الربط الدائم`);
+    return created;
+  };
+
+  const updateStudent = async (
+    studentId: string,
+    updates: { fullName: string; grade: string; classroom: string; notes?: string }
+  ) => {
+    if (isSupabaseLive) {
+      try {
+        await SupabaseBackend.updateStudent(studentId, updates);
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'تعذر تحديث بيانات الطالبة', 'warning');
+        return;
+      }
+    }
+    const now = new Date().toISOString();
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === studentId
+          ? {
+              ...s,
+              fullName: updates.fullName.trim(),
+              grade: updates.grade.trim(),
+              classroom: updates.classroom.trim(),
+              notes: (updates.notes ?? '').trim(),
+              updatedAt: now,
+            }
+          : s
+      )
+    );
+    setParentConversations((prev) =>
+      prev.map((c) => (c.studentId === studentId ? { ...c, studentName: updates.fullName.trim() } : c))
+    );
+    pushToast('تم تحديث بيانات الطالبة');
+  };
+
+  const deleteStudent = async (studentId: string) => {
+    if (isSupabaseLive) {
+      try {
+        await SupabaseBackend.deleteStudent(studentId);
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'تعذر حذف الطالبة', 'warning');
+        return;
+      }
+    }
+    const convIds = new Set(
+      parentConversations.filter((c) => c.studentId === studentId).map((c) => c.id)
+    );
+    setStudents((prev) => prev.filter((s) => s.id !== studentId));
+    setStudentWorks((prev) => prev.filter((w) => w.studentId !== studentId));
+    setParentConversations((prev) => prev.filter((c) => c.studentId !== studentId));
+    setParentMessages((prev) => prev.filter((m) => !convIds.has(m.conversationId)));
+    pushToast('تم حذف سجل الطالبة', 'info');
+  };
+
+  const addStudentWork = async (input: {
+    studentId: string;
+    title: string;
+    description: string;
+    category: StudentWorkCategory;
+    itemDate: string;
+    files?: File[];
+  }) => {
+    if (!input.title.trim()) {
+      pushToast('يرجى كتابة عنوان العمل أو الإنجاز', 'warning');
+      return;
+    }
+
+    if (isSupabaseLive) {
+      try {
+        const attachments =
+          input.files && input.files.length > 0
+            ? await SupabaseBackend.uploadTeacherPortalAttachments(
+                currentUser.id,
+                `work_${input.studentId}`,
+                input.files
+              )
+            : [];
+        const created = await SupabaseBackend.addStudentWork({
+          studentId: input.studentId,
+          title: input.title,
+          description: input.description,
+          category: input.category,
+          itemDate: input.itemDate,
+          attachments,
+        });
+        setStudentWorks((prev) => [created, ...prev]);
+        pushToast('تم حفظ العمل وإشعار أولياء الأمور المرتبطين');
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'تعذر إضافة العمل', 'warning');
+      }
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const attachments: PortalAttachment[] = (input.files ?? []).map((f, i) => ({
+      id: `att-${Date.now()}-${i}`,
+      name: f.name,
+      path: `${currentUser.id}/work_${input.studentId}/${f.name}`,
+      mimeType: f.type || 'application/octet-stream',
+      sizeBytes: f.size,
+      localPreviewUrl: URL.createObjectURL(f),
+    }));
+    const created: StudentPortfolioItem = {
+      id: `wrk-${Date.now()}`,
+      studentId: input.studentId,
+      teacherId: currentUser.id,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      category: input.category,
+      itemDate: input.itemDate || now.slice(0, 10),
+      attachments,
+      createdAt: now,
+    };
+    setStudentWorks((prev) => [created, ...prev]);
+
+    const student = students.find((s) => s.id === input.studentId);
+    if (student && student.linkedParents.length > 0) {
+      const notifs: ParentNotification[] = student.linkedParents.map((lp, idx) => ({
+        id: `pnot-${Date.now()}-${idx}`,
+        parentId: lp.parentId,
+        studentId: student.id,
+        teacherId: currentUser.id,
+        kind: 'work',
+        title: `إضافة ${input.category} جديد للطالبة ${student.fullName}`,
+        message: `أضافت أ. ${currentUser.fullName}: ${created.title}`,
+        isRead: false,
+        createdAt: now,
+      }));
+      setPreviewParentNotifications((prev) => [...notifs, ...prev]);
+    }
+
+    pushToast('تم حفظ العمل وإشعار أولياء الأمور المرتبطين');
+  };
+
+  const deleteStudentWork = async (work: StudentPortfolioItem) => {
+    if (isSupabaseLive) {
+      try {
+        await SupabaseBackend.deleteStudentWork(work);
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'تعذر حذف العمل', 'warning');
+        return;
+      }
+    }
+    setStudentWorks((prev) => prev.filter((w) => w.id !== work.id));
+    pushToast('تم حذف العمل من سجل الطالبة', 'info');
+  };
+
+  const sendTeacherParentMessage = async (
+    conversationId: string,
+    body: string,
+    attachFiles?: File[]
+  ) => {
+    const cleanBody = body.trim();
+    if (!cleanBody && (!attachFiles || attachFiles.length === 0)) return;
+
+    if (isSupabaseLive) {
+      try {
+        const attachments =
+          attachFiles && attachFiles.length > 0
+            ? await SupabaseBackend.uploadTeacherPortalAttachments(
+                currentUser.id,
+                `conv_${conversationId}`,
+                attachFiles
+              )
+            : [];
+        const sent = await SupabaseBackend.sendTeacherParentMessage(
+          conversationId,
+          cleanBody,
+          attachments
+        );
+        setParentMessages((prev) => [...prev, sent]);
+        setParentConversations((prev) =>
+          prev.map((c) =>
+            c.id === conversationId
+              ? {
+                  ...c,
+                  lastMessageAt: sent.createdAt,
+                  lastMessagePreview: cleanBody || 'مرفق جديد من المعلمة',
+                }
+              : c
+          )
+        );
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'تعذر إرسال الرسالة', 'warning');
+      }
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const attachments: PortalAttachment[] = (attachFiles ?? []).map((f, i) => ({
+      id: `patt-${Date.now()}-${i}`,
+      name: f.name,
+      path: `${currentUser.id}/conv_${conversationId}/${f.name}`,
+      mimeType: f.type || 'application/octet-stream',
+      sizeBytes: f.size,
+      localPreviewUrl: URL.createObjectURL(f),
+    }));
+    const sent: ParentMessage = {
+      id: `msg-${Date.now()}`,
+      conversationId,
+      senderType: 'teacher',
+      senderName: currentUser.fullName,
+      body: cleanBody,
+      attachments,
+      isReadByTeacher: true,
+      readByTeacherAt: now,
+      isReadByParent: false,
+      createdAt: now,
+    };
+    setParentMessages((prev) => [...prev, sent]);
+    const conv = parentConversations.find((c) => c.id === conversationId);
+    const preview = cleanBody || 'مرفق جديد من المعلمة';
+    setParentConversations((prev) =>
+      prev.map((c) =>
+        c.id === conversationId ? { ...c, lastMessageAt: now, lastMessagePreview: preview } : c
+      )
+    );
+    if (conv) {
+      setPreviewParentNotifications((prev) => [
+        {
+          id: `pnot-${Date.now()}`,
+          parentId: conv.parentId,
+          studentId: conv.studentId,
+          teacherId: currentUser.id,
+          kind: 'message',
+          title: `رسالة جديدة من أ. ${currentUser.fullName} بخصوص ${conv.studentName}`,
+          message: preview,
+          isRead: false,
+          createdAt: now,
+        },
+        ...prev,
+      ]);
+    }
+  };
+
+  const sendTeacherNoteToStudentParents = async (
+    studentId: string,
+    title: string,
+    message: string
+  ) => {
+    const cleanMsg = message.trim();
+    if (!cleanMsg) {
+      pushToast('يرجى كتابة نص الملاحظة', 'warning');
+      return;
+    }
+    const cleanTitle = title.trim() || 'ملاحظة من المعلمة';
+
+    if (isSupabaseLive) {
+      try {
+        const count = await SupabaseBackend.sendTeacherNoteToStudentParents(
+          studentId,
+          cleanTitle,
+          cleanMsg
+        );
+        await loadTeacherParentPortalData(true);
+        pushToast(
+          count > 0
+            ? `تم إرسال الملاحظة وإشعار ${count} من أولياء الأمور`
+            : 'لا يوجد أولياء أمور مرتبطون بهذه الطالبة حتى الآن',
+          count > 0 ? 'success' : 'info'
+        );
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'تعذر إرسال الملاحظة', 'warning');
+      }
+      return;
+    }
+
+    const student = students.find((s) => s.id === studentId);
+    if (!student || student.linkedParents.length === 0) {
+      pushToast('لا يوجد أولياء أمور مرتبطون بهذه الطالبة حتى الآن', 'info');
+      return;
+    }
+
+    const now = new Date().toISOString();
+    student.linkedParents.forEach((lp, idx) => {
+      let conv = parentConversations.find(
+        (c) => c.studentId === student.id && c.parentId === lp.parentId
+      );
+      if (!conv) {
+        conv = {
+          id: `conv-${Date.now()}-${idx}`,
+          teacherId: currentUser.id,
+          studentId: student.id,
+          studentName: student.fullName,
+          parentId: lp.parentId,
+          parentName: lp.parentName,
+          relation: lp.relation,
+          lastMessageAt: now,
+          lastMessagePreview: `${cleanTitle}: ${cleanMsg}`,
+          unreadForTeacher: 0,
+          createdAt: now,
+        };
+        setParentConversations((prev) => [conv!, ...prev]);
+      }
+      const msgObj: ParentMessage = {
+        id: `msg-${Date.now()}-${idx}`,
+        conversationId: conv.id,
+        senderType: 'teacher',
+        senderName: currentUser.fullName,
+        body: `${cleanTitle}\n${cleanMsg}`,
+        attachments: [],
+        isReadByTeacher: true,
+        readByTeacherAt: now,
+        isReadByParent: false,
+        createdAt: now,
+      };
+      setParentMessages((prev) => [...prev, msgObj]);
+      setPreviewParentNotifications((prev) => [
+        {
+          id: `pnot-${Date.now()}-${idx}`,
+          parentId: lp.parentId,
+          studentId: student.id,
+          teacherId: currentUser.id,
+          kind: 'note',
+          title: `${cleanTitle} — ${student.fullName}`,
+          message: cleanMsg,
+          isRead: false,
+          createdAt: now,
+        },
+        ...prev,
+      ]);
+    });
+    pushToast(`تم إرسال الملاحظة إلى ${student.linkedParents.length} من أولياء الأمور`);
+  };
+
+  const markTeacherMessagesRead = useCallback(
+    async (conversationId: string) => {
+      const hasUnread = parentMessages.some(
+        (m) => m.conversationId === conversationId && m.senderType === 'parent' && !m.isReadByTeacher
+      );
+      if (!hasUnread) return;
+
+      const now = new Date().toISOString();
+      setParentMessages((prev) =>
+        prev.map((m) =>
+          m.conversationId === conversationId && m.senderType === 'parent' && !m.isReadByTeacher
+            ? { ...m, isReadByTeacher: true, readByTeacherAt: now }
+            : m
+        )
+      );
+      setParentConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? { ...c, unreadForTeacher: 0 } : c))
+      );
+
+      if (isSupabaseLive) {
+        await SupabaseBackend.markTeacherMessagesRead(conversationId).catch(() => undefined);
+      }
+    },
+    [parentMessages, isSupabaseLive]
+  );
+
+  const getParentPortalAttachmentUrl = useCallback(
+    async (attachment: PortalAttachment): Promise<string | null> => {
+      if (attachment.localPreviewUrl) return attachment.localPreviewUrl;
+      if (!isSupabaseLive || !attachment.path) return null;
+
+      const cacheKey = `parent-portal:${attachment.path}`;
+      const cached = signedUrlCacheRef.current.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.url;
+      }
+
+      try {
+        const url = await SupabaseBackend.getSignedParentPortalFileUrl(attachment.path, 1800);
+        signedUrlCacheRef.current.set(cacheKey, {
+          url,
+          expiresAt: Date.now() + 20 * 60 * 1000,
+        });
+        return url;
+      } catch (err) {
+        pushToast(
+          err instanceof Error ? err.message : 'تعذر فتح المرفق — تأكد من تفعيل البوابة',
+          'warning'
+        );
+        return null;
+      }
+    },
+    [isSupabaseLive, pushToast]
+  );
+
+  // Preview helper to assemble a live ParentSessionPayload from preview state
+  const buildPreviewParentPayload = useCallback(
+    (
+      parentAccount: { id: string; accessCode: string; fullName: string; createdAt: string },
+      token: string,
+      isNewlyCreated = false
+    ): ParentSessionPayload => {
+      const linkedStudents = students.filter((s) =>
+        s.linkedParents.some((lp) => lp.parentId === parentAccount.id)
+      );
+      const cards = linkedStudents.map((s) => {
+        const lp = s.linkedParents.find((p) => p.parentId === parentAccount.id)!;
+        const teacher = users.find((u) => u.id === s.teacherId) ?? currentUser;
+        const school = schools.find((sch) => sch.id === teacher.schoolId);
+        const portalOn = teacher.parentPortalEnabled !== false && teacher.isActive;
+        const conv = parentConversations.find(
+          (c) => c.studentId === s.id && c.parentId === parentAccount.id
+        );
+        const convMsgs = conv
+          ? parentMessages.filter((m) => m.conversationId === conv.id)
+          : [];
+        const unread = convMsgs.filter(
+          (m) => m.senderType === 'teacher' && !m.isReadByParent
+        ).length;
+        return {
+          studentId: s.id,
+          studentName: s.fullName,
+          grade: s.grade,
+          classroom: s.classroom,
+          linkCode: s.linkCode,
+          notes: s.notes,
+          relation: lp.relation,
+          teacherId: teacher.id,
+          teacherName: teacher.fullName,
+          teacherJobTitle: teacher.jobTitle,
+          teacherSpecialty: teacher.specialty,
+          schoolName: school?.name,
+          portalEnabled: teacher.parentPortalEnabled !== false,
+          portalPaused: !portalOn,
+          conversationId: conv?.id ?? null,
+          unreadMessagesCount: portalOn ? unread : 0,
+          works: portalOn ? studentWorks.filter((w) => w.studentId === s.id) : [],
+          messages: portalOn ? convMsgs : [],
+        };
+      });
+      const myNotifs = previewParentNotifications.filter((n) => n.parentId === parentAccount.id);
+      return {
+        sessionToken: token,
+        parent: {
+          id: parentAccount.id,
+          accessCode: parentAccount.accessCode,
+          fullName: parentAccount.fullName,
+          createdAt: parentAccount.createdAt,
+        },
+        students: cards,
+        notifications: myNotifs,
+        unreadNotificationsCount: myNotifs.filter((n) => !n.isRead).length,
+        isNewlyCreated,
+      };
+    },
+    [
+      students,
+      users,
+      currentUser,
+      schools,
+      parentConversations,
+      parentMessages,
+      studentWorks,
+      previewParentNotifications,
+    ]
+  );
+
+  // Sync preview parentSession dynamically when teacher toggles portal or adds works/messages in preview mode
+  useEffect(() => {
+    if (isSupabaseLive || !parentSession) return;
+    const acc = previewParentAccounts.find((a) => a.id === parentSession.parent.id);
+    if (!acc) return;
+    setParentSession((prev) =>
+      prev
+        ? buildPreviewParentPayload(acc, prev.sessionToken, prev.isNewlyCreated)
+        : prev
+    );
+  }, [
+    isSupabaseLive,
+    parentSession?.parent.id,
+    previewParentAccounts,
+    students,
+    studentWorks,
+    parentConversations,
+    parentMessages,
+    previewParentNotifications,
+    users,
+    buildPreviewParentPayload,
+  ]);
+
+  const registerParent = async (input: {
+    studentName: string;
+    parentName: string;
+    relation: ParentRelation;
+    linkCode: string;
+    password: string;
+  }) => {
+    if (isSupabaseLive) {
+      const payload = await SupabaseBackend.registerParentAccount(input);
+      setParentSession(payload);
+      pushToast(`تم إنشاء حسابكِ بنجاح · رمز دخولكِ: ${payload.parent.accessCode}`);
+      return;
+    }
+
+    const norm = (t: string) =>
+      t
+        .trim()
+        .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+        .replace(/[أإآ]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي')
+        .replace(/\s+/g, ' ')
+        .toLowerCase();
+
+    const cleanCode = input.linkCode.trim().toUpperCase();
+    const matchedStudent = students.find((s) => s.linkCode.toUpperCase() === cleanCode);
+    if (!matchedStudent) {
+      throw new Error('رمز الربط الخاص بالطالبة غير صحيح.');
+    }
+    if (norm(matchedStudent.fullName) !== norm(input.studentName)) {
+      throw new Error('اسم الطالبة المدخل لا يطابق الاسم المسجل لهذا الرمز.');
+    }
+    const teacher = users.find((u) => u.id === matchedStudent.teacherId);
+    if (teacher && teacher.parentPortalEnabled === false) {
+      throw new Error('بوابة ولي الأمر متوقفة مؤقتاً من قِبل المعلمة حالياً.');
+    }
+    if (input.password.length < 6) {
+      throw new Error('كلمة المرور يجب أن تكون 6 أحرف أو أرقام على الأقل.');
+    }
+
+    const now = new Date().toISOString();
+    const newParentId = `par-${Date.now()}`;
+    const newAccessCode = `PAR-${Math.floor(100000 + Math.random() * 900000)}`;
+    const newAccount = {
+      id: newParentId,
+      accessCode: newAccessCode,
+      fullName: input.parentName.trim(),
+      password: input.password,
+      createdAt: now,
+    };
+
+    const newConv: ParentConversation = {
+      id: `conv-${Date.now()}`,
+      teacherId: matchedStudent.teacherId,
+      studentId: matchedStudent.id,
+      studentName: matchedStudent.fullName,
+      parentId: newParentId,
+      parentName: newAccount.fullName,
+      relation: input.relation,
+      lastMessageAt: now,
+      lastMessagePreview: '',
+      unreadForTeacher: 0,
+      createdAt: now,
+    };
+
+    setPreviewParentAccounts((prev) => [...prev, newAccount]);
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === matchedStudent.id
+          ? {
+              ...s,
+              linkedParents: [
+                ...s.linkedParents,
+                {
+                  parentId: newParentId,
+                  parentName: newAccount.fullName,
+                  relation: input.relation,
+                  accessCode: newAccessCode,
+                  linkedAt: now,
+                },
+              ],
+            }
+          : s
+      )
+    );
+    setParentConversations((prev) => [newConv, ...prev]);
+
+    const token = `ptok-${Date.now()}`;
+    setParentSession({
+      sessionToken: token,
+      parent: {
+        id: newParentId,
+        accessCode: newAccessCode,
+        fullName: newAccount.fullName,
+        createdAt: now,
+      },
+      students: [
+        {
+          studentId: matchedStudent.id,
+          studentName: matchedStudent.fullName,
+          grade: matchedStudent.grade,
+          classroom: matchedStudent.classroom,
+          linkCode: matchedStudent.linkCode,
+          notes: matchedStudent.notes,
+          relation: input.relation,
+          teacherId: teacher?.id ?? matchedStudent.teacherId,
+          teacherName: teacher?.fullName ?? 'المعلمة',
+          teacherJobTitle: teacher?.jobTitle ?? 'معلمة',
+          teacherSpecialty: teacher?.specialty,
+          schoolName: schools.find((sch) => sch.id === teacher?.schoolId)?.name,
+          portalEnabled: true,
+          portalPaused: false,
+          conversationId: newConv.id,
+          unreadMessagesCount: 0,
+          works: studentWorks.filter((w) => w.studentId === matchedStudent.id),
+          messages: [],
+        },
+      ],
+      notifications: [],
+      unreadNotificationsCount: 0,
+      isNewlyCreated: true,
+    });
+    pushToast(`تم إنشاء حسابكِ بنجاح · رمز دخولكِ: ${newAccessCode}`);
+  };
+
+  const loginParent = async (accessCode: string, password: string) => {
+    if (isSupabaseLive) {
+      const payload = await SupabaseBackend.loginParentAccount(accessCode, password);
+      setParentSession(payload);
+      pushToast(`مرحباً بكِ ${payload.parent.fullName}`);
+      return;
+    }
+
+    const cleanCode = accessCode.trim().toUpperCase();
+    const acc = previewParentAccounts.find(
+      (a) => a.accessCode.toUpperCase() === cleanCode && a.password === password
+    );
+    if (!acc) {
+      throw new Error('رمز الدخول أو كلمة المرور غير صحيحة.');
+    }
+    const payload = buildPreviewParentPayload(acc, `ptok-${Date.now()}`, false);
+    setParentSession(payload);
+    pushToast(`مرحباً بكِ ${payload.parent.fullName}`);
+  };
+
+  const recoverParent = async (input: {
+    studentName: string;
+    parentName: string;
+    relation: ParentRelation;
+    linkCode: string;
+    newPassword: string;
+  }) => {
+    if (isSupabaseLive) {
+      const payload = await SupabaseBackend.recoverParentAccess(input);
+      setParentSession(payload);
+      pushToast('تمت استعادة الحساب وتحديث كلمة المرور بنجاح');
+      return;
+    }
+
+    const cleanCode = input.linkCode.trim().toUpperCase();
+    const student = students.find((s) => s.linkCode.toUpperCase() === cleanCode);
+    if (!student) throw new Error('رمز الربط الخاص بالطالبة غير صحيح.');
+    const lp = student.linkedParents.find(
+      (p) => p.relation === input.relation && p.parentName.trim() === input.parentName.trim()
+    );
+    if (!lp) throw new Error('لم يُعثر على حساب ولي أمر مطابق لهذه البيانات.');
+    const acc = previewParentAccounts.find((a) => a.id === lp.parentId);
+    if (!acc) throw new Error('الحساب غير موجود.');
+    const updatedAcc = { ...acc, password: input.newPassword };
+    setPreviewParentAccounts((prev) => prev.map((a) => (a.id === acc.id ? updatedAcc : a)));
+    setParentSession(buildPreviewParentPayload(updatedAcc, `ptok-${Date.now()}`, false));
+    pushToast('تمت استعادة الوصول وتعيين كلمة المرور الجديدة بنجاح');
+  };
+
+  const refreshParentPortal = useCallback(
+    async (silent = false) => {
+      if (!parentSession?.sessionToken) return;
+      if (!isSupabaseLive) return;
+      try {
+        const refreshed = await SupabaseBackend.fetchParentPortalData(parentSession.sessionToken);
+        setParentSession((prev) =>
+          prev ? { ...refreshed, isNewlyCreated: prev.isNewlyCreated } : refreshed
+        );
+      } catch (err) {
+        if (!silent) {
+          pushToast(err instanceof Error ? err.message : 'تعذر تحديث بيانات البوابة', 'warning');
+        }
+      }
+    },
+    [parentSession?.sessionToken, isSupabaseLive, pushToast]
+  );
+
+  useEffect(() => {
+    if (!parentSession?.sessionToken || !isSupabaseLive) return;
+    const id = window.setInterval(() => {
+      void refreshParentPortal(true);
+    }, 12000);
+    return () => window.clearInterval(id);
+  }, [parentSession?.sessionToken, isSupabaseLive, refreshParentPortal]);
+
+  const linkAnotherStudentForParent = async (input: {
+    studentName: string;
+    linkCode: string;
+    relation: ParentRelation;
+  }) => {
+    if (!parentSession) return;
+    if (isSupabaseLive) {
+      const updated = await SupabaseBackend.linkStudentToParent(parentSession.sessionToken, input);
+      setParentSession((prev) =>
+        prev ? { ...updated, isNewlyCreated: prev.isNewlyCreated } : updated
+      );
+      pushToast('تم ربط ملف الطالبة بحسابكِ بنجاح');
+      return;
+    }
+
+    const cleanCode = input.linkCode.trim().toUpperCase();
+    const student = students.find((s) => s.linkCode.toUpperCase() === cleanCode);
+    if (!student || student.fullName.trim() !== input.studentName.trim()) {
+      throw new Error('بيانات الطالبة أو رمز الربط غير متطابقة.');
+    }
+    const now = new Date().toISOString();
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === student.id
+          ? {
+              ...s,
+              linkedParents: [
+                ...s.linkedParents,
+                {
+                  parentId: parentSession.parent.id,
+                  parentName: parentSession.parent.fullName,
+                  relation: input.relation,
+                  accessCode: parentSession.parent.accessCode,
+                  linkedAt: now,
+                },
+              ],
+            }
+          : s
+      )
+    );
+    setParentConversations((prev) => [
+      {
+        id: `conv-${Date.now()}`,
+        teacherId: student.teacherId,
+        studentId: student.id,
+        studentName: student.fullName,
+        parentId: parentSession.parent.id,
+        parentName: parentSession.parent.fullName,
+        relation: input.relation,
+        lastMessageAt: now,
+        lastMessagePreview: '',
+        unreadForTeacher: 0,
+        createdAt: now,
+      },
+      ...prev,
+    ]);
+    pushToast('تم ربط ملف الطالبة بحسابكِ بنجاح');
+  };
+
+  const sendParentChatMessage = async (
+    conversationId: string,
+    body: string,
+    attachFiles?: File[]
+  ) => {
+    if (!parentSession) return;
+    const cleanBody = body.trim();
+    if (!cleanBody && (!attachFiles || attachFiles.length === 0)) return;
+
+    if (isSupabaseLive) {
+      const attachments =
+        attachFiles && attachFiles.length > 0
+          ? await SupabaseBackend.uploadParentChatAttachments(
+              parentSession.sessionToken,
+              conversationId,
+              attachFiles
+            )
+          : [];
+      const sent = await SupabaseBackend.sendParentMessage(
+        parentSession.sessionToken,
+        conversationId,
+        cleanBody,
+        attachments
+      );
+      setParentSession((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          students: prev.students.map((st) =>
+            st.conversationId === conversationId
+              ? { ...st, messages: [...st.messages, sent] }
+              : st
+          ),
+        };
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const attachments: PortalAttachment[] = (attachFiles ?? []).map((f, i) => ({
+      id: `pmatt-${Date.now()}-${i}`,
+      name: f.name,
+      path: `preview/conv_${conversationId}/${f.name}`,
+      mimeType: f.type || 'application/octet-stream',
+      sizeBytes: f.size,
+      localPreviewUrl: URL.createObjectURL(f),
+    }));
+    const msg: ParentMessage = {
+      id: `msg-${Date.now()}`,
+      conversationId,
+      senderType: 'parent',
+      senderName: parentSession.parent.fullName,
+      body: cleanBody,
+      attachments,
+      isReadByTeacher: false,
+      isReadByParent: true,
+      readByParentAt: now,
+      createdAt: now,
+    };
+    setParentMessages((prev) => [...prev, msg]);
+    setParentConversations((prev) =>
+      prev.map((c) =>
+        c.id === conversationId
+          ? {
+              ...c,
+              lastMessageAt: now,
+              lastMessagePreview: cleanBody || 'مرفق جديد من ولي الأمر',
+              unreadForTeacher: c.unreadForTeacher + 1,
+            }
+          : c
+      )
+    );
+  };
+
+  const markParentChatRead = useCallback(
+    async (conversationId: string) => {
+      if (!parentSession) return;
+      const card = parentSession.students.find((s) => s.conversationId === conversationId);
+      if (!card || card.unreadMessagesCount === 0) return;
+
+      const now = new Date().toISOString();
+      setParentSession((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          students: prev.students.map((s) =>
+            s.conversationId === conversationId
+              ? {
+                  ...s,
+                  unreadMessagesCount: 0,
+                  messages: s.messages.map((m) =>
+                    m.senderType === 'teacher' && !m.isReadByParent
+                      ? { ...m, isReadByParent: true, readByParentAt: now }
+                      : m
+                  ),
+                }
+              : s
+          ),
+        };
+      });
+
+      if (isSupabaseLive) {
+        await SupabaseBackend.markParentMessagesRead(
+          parentSession.sessionToken,
+          conversationId
+        ).catch(() => undefined);
+      } else {
+        setParentMessages((prev) =>
+          prev.map((m) =>
+            m.conversationId === conversationId && m.senderType === 'teacher' && !m.isReadByParent
+              ? { ...m, isReadByParent: true, readByParentAt: now }
+              : m
+          )
+        );
+      }
+    },
+    [parentSession, isSupabaseLive]
+  );
+
+  const markParentNotificationRead = useCallback(
+    async (notificationId?: string) => {
+      if (!parentSession) return;
+      const now = new Date().toISOString();
+      setParentSession((prev) => {
+        if (!prev) return prev;
+        const nextNotifs = prev.notifications.map((n) =>
+          !notificationId || n.id === notificationId
+            ? { ...n, isRead: true, readAt: n.readAt ?? now }
+            : n
+        );
+        return {
+          ...prev,
+          notifications: nextNotifs,
+          unreadNotificationsCount: nextNotifs.filter((n) => !n.isRead).length,
+        };
+      });
+
+      if (isSupabaseLive) {
+        await SupabaseBackend.markParentNotificationsRead(
+          parentSession.sessionToken,
+          notificationId
+        ).catch(() => undefined);
+      } else {
+        setPreviewParentNotifications((prev) =>
+          prev.map((n) =>
+            n.parentId === parentSession.parent.id && (!notificationId || n.id === notificationId)
+              ? { ...n, isRead: true, readAt: n.readAt ?? now }
+              : n
+          )
+        );
+      }
+    },
+    [parentSession, isSupabaseLive]
+  );
+
+  const logoutParent = useCallback(async () => {
+    const token = parentSession?.sessionToken;
+    setParentSession(null);
+    if (isSupabaseLive && token) {
+      await SupabaseBackend.logoutParentSession(token).catch(() => undefined);
+    }
+    pushToast('تم تسجيل الخروج من بوابة ولي الأمر', 'info');
+  }, [parentSession?.sessionToken, isSupabaseLive, pushToast]);
+
   return (
     <PlatformContext.Provider
       value={{
@@ -2361,6 +3512,34 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         enterGuestVisitSession,
         exitGuestVisitSession,
         getGuestSignedFileUrl,
+        parentPortalEnabled,
+        toggleParentPortal,
+        students: teacherStudents,
+        studentWorks: teacherWorks,
+        parentConversations: teacherConversations,
+        parentMessages,
+        parentPortalLoading,
+        teacherParentUnreadCount,
+        loadTeacherParentPortalData,
+        createStudent,
+        updateStudent,
+        deleteStudent,
+        addStudentWork,
+        deleteStudentWork,
+        sendTeacherParentMessage,
+        sendTeacherNoteToStudentParents,
+        markTeacherMessagesRead,
+        getParentPortalAttachmentUrl,
+        parentSession,
+        registerParent,
+        loginParent,
+        recoverParent,
+        refreshParentPortal,
+        linkAnotherStudentForParent,
+        sendParentChatMessage,
+        markParentChatRead,
+        markParentNotificationRead,
+        logoutParent,
         toasts,
         pushToast,
         dismissToast,

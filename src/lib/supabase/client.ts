@@ -11,6 +11,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
  */
 
 export const PRIVATE_FILES_BUCKET = 'portfolio-files';
+export const PARENT_PORTAL_BUCKET = 'parent-portal-files';
 export const PUBLIC_BRANDING_BUCKET = 'platform-branding';
 export const DEFAULT_PROJECT_URL = 'https://aritktxijbfcpmuxsxmx.supabase.co';
 

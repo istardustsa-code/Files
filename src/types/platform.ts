@@ -73,6 +73,7 @@ export interface UserAccount {
   assignedGroupIds?: string[];  // For managers
   managerId?: string;           // For teachers
   allowManagerView?: boolean;   // Teacher privacy toggle: allow manager to view portfolio
+  parentPortalEnabled?: boolean; // Teacher control: enable/pause Parent Portal without deleting data
   isActive: boolean;
   createdAt: string;
   lastActiveAt: string;
@@ -232,6 +233,7 @@ export type TeacherNavId =
   | 'my_evidence'
   | 'my_sections'
   | 'my_files'
+  | 'my_students'
   | 'notifications'
   | 'profile';
 
@@ -275,4 +277,138 @@ export interface GuestVisitSessionPayload {
   files: PortfolioFile[];
   achievements: AchievementItem[];
 }
+
+// ============================================================================
+// Parent Portal (بوابة ولي الأمر) & Teacher "طالباتي"
+// ============================================================================
+
+export type ParentRelation = 'الأم' | 'الأب' | 'أخرى';
+
+export type StudentWorkCategory =
+  | 'عمل مميز'
+  | 'إنجاز'
+  | 'شهادة شكر'
+  | 'مشاركة صفية'
+  | 'ملاحظة تربوية';
+
+export interface PortalAttachment {
+  id: string;
+  name: string;
+  path: string;
+  mimeType: string;
+  sizeBytes: number;
+  localPreviewUrl?: string;
+}
+
+export interface LinkedParentSummary {
+  parentId: string;
+  parentName: string;
+  relation: ParentRelation;
+  accessCode: string;
+  linkedAt: string;
+}
+
+export interface StudentRecord {
+  id: string;
+  teacherId: string;
+  fullName: string;
+  grade: string;
+  classroom: string;
+  linkCode: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+  linkedParents: LinkedParentSummary[];
+}
+
+export interface StudentPortfolioItem {
+  id: string;
+  studentId: string;
+  teacherId: string;
+  title: string;
+  description: string;
+  category: StudentWorkCategory;
+  itemDate: string;
+  attachments: PortalAttachment[];
+  createdAt: string;
+}
+
+export interface ParentConversation {
+  id: string;
+  teacherId: string;
+  studentId: string;
+  studentName: string;
+  parentId: string;
+  parentName: string;
+  relation: ParentRelation;
+  lastMessageAt: string;
+  lastMessagePreview: string;
+  unreadForTeacher: number;
+  createdAt: string;
+}
+
+export interface ParentMessage {
+  id: string;
+  conversationId: string;
+  senderType: 'teacher' | 'parent';
+  senderName: string;
+  body: string;
+  attachments: PortalAttachment[];
+  isReadByTeacher: boolean;
+  readByTeacherAt?: string | null;
+  isReadByParent: boolean;
+  readByParentAt?: string | null;
+  createdAt: string;
+}
+
+export interface ParentNotification {
+  id: string;
+  parentId: string;
+  studentId?: string | null;
+  teacherId?: string | null;
+  kind: 'work' | 'message' | 'note' | 'system';
+  title: string;
+  message: string;
+  isRead: boolean;
+  readAt?: string | null;
+  createdAt: string;
+}
+
+export interface ParentStudentCard {
+  studentId: string;
+  studentName: string;
+  grade: string;
+  classroom: string;
+  linkCode: string;
+  notes: string;
+  relation: ParentRelation;
+  teacherId: string;
+  teacherName: string;
+  teacherJobTitle: string;
+  teacherSpecialty?: string;
+  schoolName?: string;
+  portalEnabled: boolean;
+  portalPaused: boolean;
+  conversationId?: string | null;
+  unreadMessagesCount: number;
+  works: StudentPortfolioItem[];
+  messages: ParentMessage[];
+}
+
+export interface ParentAccountSummary {
+  id: string;
+  accessCode: string;
+  fullName: string;
+  createdAt: string;
+}
+
+export interface ParentSessionPayload {
+  sessionToken: string;
+  parent: ParentAccountSummary;
+  students: ParentStudentCard[];
+  notifications: ParentNotification[];
+  unreadNotificationsCount: number;
+  isNewlyCreated?: boolean;
+}
+
 

@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { LogIn, UserPlus, KeyRound, Database, Eye, Ticket } from 'lucide-react';
+import { LogIn, UserPlus, KeyRound, Database, Eye, Ticket, Users, ShieldCheck } from 'lucide-react';
 import { LogoMark } from '../common/LogoMark';
 import { SupabaseSetupModal } from './SupabaseSetupModal';
 import { isSupabaseConfigured } from '../../lib/supabase/client';
 import { SupabaseBackend } from '../../lib/supabase/repositories';
 import { usePlatform } from '../../context/PlatformContext';
+import type { ParentRelation } from '../../types/platform';
 
 interface AuthScreenProps {
   onEnterPreviewMode?: () => void;
@@ -49,17 +50,39 @@ function translateAuthError(err: unknown): string {
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) => {
-  const { branding, pushToast, enterGuestVisitSession } = usePlatform();
+  const {
+    branding,
+    pushToast,
+    enterGuestVisitSession,
+    registerParent,
+    loginParent,
+    recoverParent,
+  } = usePlatform();
   const configured = isSupabaseConfigured();
 
-  const [mode, setMode] = useState<'signin' | 'signup' | 'visit' | 'reset'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'visit' | 'parent' | 'reset'>('signin');
+  const [parentSubMode, setParentSubMode] = useState<'register' | 'login' | 'recover'>('register');
+
+  // Teacher / Admin fields
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [jobTitle, setJobTitle] = useState('معلم');
   const [schoolCode, setSchoolCode] = useState('');
+
+  // Guest visit fields
   const [visitCode, setVisitCode] = useState('');
   const [visitorName, setVisitorName] = useState('');
+
+  // Parent portal fields (NO email / NO phone / NO SMS)
+  const [pStudentName, setPStudentName] = useState('');
+  const [pParentName, setPParentName] = useState('');
+  const [pRelation, setPRelation] = useState<ParentRelation>('الأم');
+  const [pLinkCode, setPLinkCode] = useState('');
+  const [pAccessCode, setPAccessCode] = useState('');
+  const [pPassword, setPPassword] = useState('');
+  const [pConfirmPassword, setPConfirmPassword] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -75,7 +98,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) =>
         visitCodeInputRef.current?.focus();
       } else if (mode === 'signup') {
         fullNameInputRef.current?.focus();
-      } else {
+      } else if (mode === 'signin' || mode === 'reset') {
         emailInputRef.current?.focus();
       }
     }, 30);
@@ -91,6 +114,48 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) =>
       setLoading(true);
       try {
         await enterGuestVisitSession(visitCode, visitorName);
+      } catch (err) {
+        setErrorMsg(translateAuthError(err));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (mode === 'parent') {
+      setLoading(true);
+      try {
+        if (parentSubMode === 'register') {
+          if (pPassword.length < 6) {
+            throw new Error('كلمة المرور يجب أن تكون 6 أحرف أو أرقام على الأقل.');
+          }
+          if (pPassword !== pConfirmPassword) {
+            throw new Error('تأكيد كلمة المرور غير متطابق.');
+          }
+          await registerParent({
+            studentName: pStudentName,
+            parentName: pParentName,
+            relation: pRelation,
+            linkCode: pLinkCode,
+            password: pPassword,
+          });
+        } else if (parentSubMode === 'login') {
+          await loginParent(pAccessCode, pPassword);
+        } else {
+          if (pPassword.length < 6) {
+            throw new Error('كلمة المرور الجديدة يجب أن تكون 6 أحرف أو أرقام على الأقل.');
+          }
+          if (pPassword !== pConfirmPassword) {
+            throw new Error('تأكيد كلمة المرور غير متطابق.');
+          }
+          await recoverParent({
+            studentName: pStudentName,
+            parentName: pParentName,
+            relation: pRelation,
+            linkCode: pLinkCode,
+            newPassword: pPassword,
+          });
+        }
       } catch (err) {
         setErrorMsg(translateAuthError(err));
       } finally {
@@ -195,7 +260,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) =>
         )}
 
         {/* Auth Mode Tabs */}
-        <div className="flex items-center gap-1 p-1 bg-[#F7F5F0] rounded-xl">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-[#F7F5F0] rounded-xl">
           <button
             type="button"
             onClick={() => {
@@ -203,7 +268,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) =>
               setErrorMsg(null);
               setInfoMsg(null);
             }}
-            className={`flex-1 py-2 text-xs font-medium rounded-lg transition-colors ${
+            className={`py-2 px-1 text-xs font-medium rounded-lg transition-colors ${
               mode === 'signin' || mode === 'reset'
                 ? 'bg-white text-[#454943] shadow-xs'
                 : 'text-[#666560]'
@@ -218,11 +283,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) =>
               setErrorMsg(null);
               setInfoMsg(null);
             }}
-            className={`flex-1 py-2 text-xs font-medium rounded-lg transition-colors ${
+            className={`py-2 px-1 text-xs font-medium rounded-lg transition-colors ${
               mode === 'signup' ? 'bg-white text-[#454943] shadow-xs' : 'text-[#666560]'
             }`}
           >
-            حساب جديد
+            حساب معلمة
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('parent');
+              setErrorMsg(null);
+              setInfoMsg(null);
+            }}
+            className={`py-2 px-1 text-xs font-medium rounded-lg transition-colors inline-flex items-center justify-center gap-1 ${
+              mode === 'parent'
+                ? 'bg-white text-[#3F573C] font-semibold shadow-xs'
+                : 'text-[#666560]'
+            }`}
+          >
+            <Users size={13} />
+            <span>بوابة ولي الأمر</span>
           </button>
           <button
             type="button"
@@ -231,14 +312,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) =>
               setErrorMsg(null);
               setInfoMsg(null);
             }}
-            className={`flex-1 py-2 text-xs font-medium rounded-lg transition-colors inline-flex items-center justify-center gap-1 ${
+            className={`py-2 px-1 text-xs font-medium rounded-lg transition-colors inline-flex items-center justify-center gap-1 ${
               mode === 'visit'
                 ? 'bg-white text-[#556952] font-semibold shadow-xs'
                 : 'text-[#666560]'
             }`}
           >
             <Ticket size={13} />
-            <span>كود الزيارة المؤقتة</span>
+            <span>كود زيارة</span>
           </button>
         </div>
 
@@ -254,7 +335,211 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) =>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {mode === 'visit' ? (
+          {mode === 'parent' ? (
+            <>
+              <div className="grid grid-cols-3 gap-1 p-1 bg-[#F7F5F0] rounded-xl text-[11px] font-medium">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParentSubMode('register');
+                    setErrorMsg(null);
+                    setPPassword('');
+                    setPConfirmPassword('');
+                  }}
+                  className={`py-1.5 rounded-lg transition-colors ${
+                    parentSubMode === 'register'
+                      ? 'bg-[#556952] text-white'
+                      : 'text-[#666560]'
+                  }`}
+                >
+                  تسجيل جديد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParentSubMode('login');
+                    setErrorMsg(null);
+                    setPPassword('');
+                  }}
+                  className={`py-1.5 rounded-lg transition-colors ${
+                    parentSubMode === 'login' ? 'bg-[#556952] text-white' : 'text-[#666560]'
+                  }`}
+                >
+                  دخول ولي الأمر
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParentSubMode('recover');
+                    setErrorMsg(null);
+                    setPPassword('');
+                    setPConfirmPassword('');
+                  }}
+                  className={`py-1.5 rounded-lg transition-colors ${
+                    parentSubMode === 'recover' ? 'bg-[#556952] text-white' : 'text-[#666560]'
+                  }`}
+                >
+                  استعادة الوصول
+                </button>
+              </div>
+
+              {parentSubMode === 'register' && (
+                <div className="p-3 rounded-xl bg-[#A8B9A5]/15 border border-[#A8B9A5]/45 text-xs text-[#3F573C] leading-relaxed">
+                  سجّلي حسابكِ لمتابعة أعمال ابنتكِ والتواصل مع معلمتها دون الحاجة لبريد إلكتروني أو رقم جوال أو رسائل SMS.
+                </div>
+              )}
+
+              {parentSubMode === 'login' && (
+                <div className="p-3 rounded-xl bg-[#F7F5F0] border border-[#D9C9B5]/80 text-xs text-[#666560] leading-relaxed">
+                  أدخلي <strong>رمز الدخول الخاص بولي الأمر</strong> (مثال: PAR-XXXXXX) وكلمة المرور للدخول الآمن لحسابكِ.
+                </div>
+              )}
+
+              {parentSubMode === 'recover' && (
+                <div className="p-3 rounded-xl bg-[#F7F5F0] border border-[#D9C9B5]/80 text-xs text-[#666560] leading-relaxed">
+                  يُستخدم رمز الربط الدائم مع بيانات الطالبة وولي الأمر للتحقق وإعادة تعيين كلمة المرور بأمان.
+                </div>
+              )}
+
+              {parentSubMode === 'login' ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-[#454943] mb-1">
+                      رمز الدخول الخاص بولي الأمر
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      dir="ltr"
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      value={pAccessCode}
+                      onChange={(e) =>
+                        setPAccessCode(e.target.value.replace(/\s+/g, '').toUpperCase())
+                      }
+                      placeholder="PAR-XXXXXX"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono-num tracking-wider bg-white border border-[#D9C9B5] rounded-xl text-left uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#454943] mb-1">
+                      كلمة المرور
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      dir="ltr"
+                      value={pPassword}
+                      onChange={(e) => setPPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D9C9B5] rounded-xl text-left"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-[#454943] mb-1">
+                      اسم الطالبة
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={pStudentName}
+                      onChange={(e) => setPStudentName(e.target.value)}
+                      placeholder="الاسم المسجل لدى المعلمة"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D9C9B5] rounded-xl"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[#454943] mb-1">
+                        اسم ولي الأمر
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={pParentName}
+                        onChange={(e) => setPParentName(e.target.value)}
+                        placeholder="الاسم الكامل"
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D9C9B5] rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#454943] mb-1">
+                        صلة القرابة
+                      </label>
+                      <select
+                        value={pRelation}
+                        onChange={(e) => setPRelation(e.target.value as ParentRelation)}
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D9C9B5] rounded-xl"
+                      >
+                        <option value="الأم">الأم</option>
+                        <option value="الأب">الأب</option>
+                        <option value="أخرى">أخرى</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#454943] mb-1">
+                      رمز الربط الخاص بالطالبة
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      dir="ltr"
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      value={pLinkCode}
+                      onChange={(e) =>
+                        setPLinkCode(e.target.value.replace(/\s+/g, '').toUpperCase())
+                      }
+                      placeholder="STD-XXXXXX"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono-num tracking-wider bg-white border border-[#D9C9B5] rounded-xl text-left uppercase"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[#454943] mb-1">
+                        {parentSubMode === 'recover' ? 'كلمة المرور الجديدة' : 'كلمة المرور'}
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        dir="ltr"
+                        value={pPassword}
+                        onChange={(e) => setPPassword(e.target.value)}
+                        placeholder="6 أحرف فأكثر"
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D9C9B5] rounded-xl text-left"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#454943] mb-1">
+                        تأكيد كلمة المرور
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        dir="ltr"
+                        value={pConfirmPassword}
+                        onChange={(e) => setPConfirmPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D9C9B5] rounded-xl text-left"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+            </>
+          ) : mode === 'visit' ? (
             <>
               <div className="p-3 rounded-xl bg-[#A8B9A5]/15 border border-[#A8B9A5]/45 text-xs text-[#3F573C] leading-relaxed">
                 أدخلي <strong>كود الزيارة المؤقتة</strong> المرسل من المعلمة للاطلاع على ملفها وشواهدها وصورها دون الحاجة لإنشاء حساب (للقراءة والاطلاع فقط).
@@ -401,7 +686,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) =>
             disabled={loading}
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium bg-[#454943] text-white hover:bg-[#353833] rounded-xl transition-colors disabled:opacity-60"
           >
-            {mode === 'visit' ? (
+            {mode === 'parent' ? (
+              <ShieldCheck size={16} />
+            ) : mode === 'visit' ? (
               <Eye size={16} />
             ) : mode === 'signin' ? (
               <LogIn size={16} />
@@ -413,13 +700,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) =>
             <span>
               {loading
                 ? 'جاري التحقق...'
-                : mode === 'visit'
-                  ? 'دخول بالكود المؤقت (للاطلاع فقط)'
-                  : mode === 'signin'
-                    ? 'دخول آمن'
-                    : mode === 'signup'
-                      ? 'إنشاء حساب معلم'
-                      : 'إرسال رابط الاستعادة'}
+                : mode === 'parent'
+                  ? parentSubMode === 'register'
+                    ? 'إنشاء حساب ولي الأمر والربط'
+                    : parentSubMode === 'login'
+                      ? 'دخول بوابة ولي الأمر'
+                      : 'تحديث كلمة المرور والدخول'
+                  : mode === 'visit'
+                    ? 'دخول بالكود المؤقت (للاطلاع فقط)'
+                    : mode === 'signin'
+                      ? 'دخول آمن'
+                      : mode === 'signup'
+                        ? 'إنشاء حساب معلم'
+                        : 'إرسال رابط الاستعادة'}
             </span>
           </button>
 
@@ -443,8 +736,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) =>
             </p>
           )}
 
-          {mode !== 'visit' && (
-            <div className="pt-3 border-t border-[#D9C9B5]/60 text-center">
+          {mode !== 'visit' && mode !== 'parent' && (
+            <div className="pt-3 border-t border-[#D9C9B5]/60 text-center space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('parent');
+                  setErrorMsg(null);
+                  setInfoMsg(null);
+                }}
+                className="block w-full text-xs font-semibold text-[#3F573C] hover:underline"
+              >
+                ولي أمر طالبة؟ الدخول أو التسجيل في بوابة ولي الأمر
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -452,7 +756,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onEnterPreviewMode }) =>
                   setErrorMsg(null);
                   setInfoMsg(null);
                 }}
-                className="text-xs font-medium text-[#556952] hover:underline"
+                className="block w-full text-xs font-medium text-[#556952] hover:underline"
               >
                 لديكِ كود زيارة مؤقتة من المعلمة؟ اضغطي هنا للاطلاع بدون حساب
               </button>

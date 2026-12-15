@@ -105,12 +105,16 @@ export const SupabaseSetupModal: React.FC<SupabaseSetupModalProps> = ({ isOpen, 
           <li className="p-4 rounded-xl border border-[#D9C9B5]/60 bg-white space-y-1.5">
             <p className="font-semibold text-[#454943]">2. تنفيذ ترحيلات قاعدة البيانات والسياسات (SQL Editor)</p>
             <p className="text-xs text-[#666560]">
-              افتح <strong>SQL Editor</strong> في مشروعك ونفّذ الملفات الثلاثة الموجودة في <span className="font-mono-num" dir="ltr">supabase/migrations/</span> بالترتيب (دون إنشاء جدول todos التجريبي):
+              افتح <strong>SQL Editor</strong> في مشروعك ونفّذ ملفات الترحيل الموجودة في <span className="font-mono-num" dir="ltr">supabase/migrations/</span> بالترتيب:
             </p>
             <ul className="list-disc list-inside text-xs text-[#556952] font-mono-num pt-1" dir="ltr">
               <li>20261118000001_initial_schema.sql</li>
               <li>20261118000002_rls_and_storage.sql</li>
               <li>20261118000003_seed_default_sections_and_config.sql</li>
+              <li>20261121000004_school_isolation_and_teacher_privacy.sql</li>
+              <li>20261123000005_temporary_visit_codes.sql</li>
+              <li>20261123000006_increase_file_limit_and_large_docs.sql</li>
+              <li>20261214000007_parent_portal.sql</li>
             </ul>
           </li>
 

@@ -42,6 +42,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     teacherNav,
     setTeacherNav,
     unreadNotificationsCount,
+    teacherParentUnreadCount,
   } = usePlatform();
 
   const superAdminItems: { id: SuperAdminNavId; label: string; icon: React.ElementType; badge?: number }[] = [
@@ -78,6 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
     { id: 'my_evidence', label: 'الشواهد التعليمية', icon: FileCheck2 },
     { id: 'my_sections', label: 'مستنداتي وأقسامي', icon: FolderOpen },
     { id: 'my_files', label: 'إدارة ملفاتي', icon: Files },
+    { id: 'my_students', label: 'طالباتي', icon: Users, badge: teacherParentUnreadCount },
     { id: 'notifications', label: 'الإشعارات', icon: Bell, badge: unreadNotificationsCount },
     { id: 'profile', label: 'الملف الشخصي', icon: UserCircle2 },
   ];
